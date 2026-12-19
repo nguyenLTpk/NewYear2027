@@ -1,0 +1,23 @@
+{
+  "name": "thien-ha-mui-2027",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Thiên Hà Mùi 2027 – Dê Ngọc Hái Lộc: interactive procedural 3D Lunar New Year experience",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}
