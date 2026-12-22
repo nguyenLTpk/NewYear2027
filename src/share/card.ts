@@ -1,0 +1,83 @@
+import { FONT } from '../core/font';
+import type { Gift } from './gift';
+
+const W = 1080;
+const H = 1350;
+
+function wrap(g: CanvasRenderingContext2D, text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const w of text.split(' ')) {
+    const t = line ? `${line} ${w}` : w;
+    if (line && g.measureText(t).width > width) {
+      lines.push(line);
+      line = w;
+    } else line = t;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** Biggest type size whose wrapped text fits the box. */
+function fit(g: CanvasRenderingContext2D, text: string, weight: number, w: number, h: number, max: number, min: number): { size: number; lines: string[] } {
+  for (let size = max; ; size -= 2) {
+    g.font = `${weight} ${size}px ${FONT}`;
+    const lines = wrap(g, text, w);
+    const widest = Math.max(...lines.map((l) => g.measureText(l).width));
+    if ((lines.length * size * 1.28 <= h && widest <= w) || size <= min) return { size, lines };
+  }
+}
+
+/** 1080 × 1350 keepsake: the frozen hit, what was left behind, and the wish. */
+export function drawCard(photo: HTMLCanvasElement, gift: Gift): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(photo, 0, -40, W, H);
+
+  const paper = '#fff3d6';
+  const ink = '#241a3d';
+  const red = '#d42d25';
+  const top = 990;
+  g.fillStyle = paper;
+  g.beginPath();
+  g.moveTo(0, H);
+  g.lineTo(0, top);
+  // torn calendar edge
+  for (let x = 0; x <= W; x += 27) g.lineTo(x, top + (Math.round(x / 27) % 2 ? 11 : -5) + Math.sin(x * 0.7) * 5);
+  g.lineTo(W, H);
+  g.fill();
+
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = red;
+  const head = fit(g, `Đã húc bay: ${gift.leave}`, 900, W - 128, 66, 48, 26);
+  g.font = `900 ${head.size}px ${FONT}`;
+  g.fillText(head.lines[0], 64, top + 78);
+  g.fillStyle = ink;
+  const body = fit(g, gift.wish, 700, W - 128, 172, 46, 26);
+  g.font = `700 ${body.size}px ${FONT}`;
+  body.lines.forEach((l, i) => g.fillText(l, 64, top + 92 + body.size + i * body.size * 1.28));
+  g.font = `600 26px ${FONT}`;
+  const names = [gift.to && `Gửi ${gift.to}`, gift.from && `từ ${gift.from}`].filter(Boolean).join(' ');
+  g.fillText(names || 'Mùi chúc bạn', 64, H - 38, 620);
+  g.fillStyle = red;
+  g.textAlign = 'right';
+  g.fillText('Mùi Húc Bay 2027', W - 64, H - 38);
+  return c;
+}
+
+export function toPng(c: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((res) => c.toBlob(res, 'image/png'));
+}
+
+export function download(blob: Blob, name: string): void {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 20_000);
+}

@@ -1,6 +1,7 @@
 """Automated acceptance checks. Usage: python scripts/qa.py <url of `npm run dev`> [group ...]
-Groups: layout, input, soak, perf, gift, compose, share, replay, season, fallback. Default: all of them."""
-import json, sys, time, traceback
+Groups: layout, input, soak, perf, edge, gift, compose, share, replay, season, fallback. Default: all of them."""
+import base64, io, json, re, sys, time, traceback
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -137,6 +138,242 @@ def perf(b):
         requestAnimationFrame(f); })"""
     )
     check("4x CPU throttle: hit sequence averages at least 30 FPS", r["avg"] >= 30, {k: round(v, 1) for k, v in r.items()})
+    g.context.close()
+
+
+def link(*d):
+    return "?m=" + base64.urlsafe_b64encode(json.dumps([2, *d], ensure_ascii=False).encode()).decode().rstrip("=")
+
+
+def finish(g, o="good"):
+    play(g, o)
+    g.evaluate("__mui.game.running || __mui.game.start()")
+    g.wait_for_selector(".result .wish", timeout=4000)
+    g.wait_for_timeout(1000)
+
+
+@group
+def edge(b):
+    """Defects found by the tester in part 1: they must not come back."""
+    g = page(b)
+    fire = "([t,id])=>document.querySelector('#scene').dispatchEvent(new PointerEvent(t,{pointerId:id,bubbles:true,pointerType:'touch',clientX:180,clientY:500}))"
+    g.evaluate(fire, ["pointerdown", 1])
+    g.wait_for_timeout(250)
+    g.evaluate(fire, ["pointerdown", 2])
+    g.evaluate(fire, ["pointerup", 2])
+    g.wait_for_timeout(80)
+    check("a second finger does not release the hit", phase(g) == "charge", phase(g))
+    g.evaluate("window.dispatchEvent(new Event('blur'))")
+    g.wait_for_timeout(500)
+    check("losing focus while holding walks Mùi back", phase(g) == "ready", phase(g))
+    g.evaluate("__mui.game.force('weak')")
+    g.wait_for_timeout(750)
+    broken = g.evaluate("__mui.game.cal.broken")
+    t = time.time()
+    g.mouse.click(180, 400)
+    g.wait_for_selector(".result .wish", timeout=4000)
+    check("tapping skips to the wish even before the calendar breaks", not broken and time.time() - t < 1.3, f"{time.time()-t:.2f}s")
+    g.context.close()
+    g = page(b)
+    g.evaluate("__mui.game.force('weak')")
+    g.wait_for_timeout(3000)
+    g.set_viewport_size({"width": 1440, "height": 900})
+    g.wait_for_function("__mui.game.phase==='done'", timeout=5000)
+    g.wait_for_timeout(1200)
+    im = Image.open(io.BytesIO(g.screenshot())).convert("RGB")
+    px = [im.getpixel(p) for p in ((8, 8), (1431, 60), (8, 300), (1431, 400))]
+    check("dawn covers the whole screen after a resize", all(p[0] > 200 for p in px), px)
+    g.context.close()
+
+
+@group
+def gift(b):
+    wish = "Chúc năm mới bình an, sức khỏe dồi dào, đi đâu cũng gặp người tốt, làm gì cũng thấy vui và nhớ gọi cho nhau nhiều nhé! \U0001F33C"
+    wish = wish[:120]
+    names = ("Nguyễn Hoàng Bảo Trân", "Bà Nội <b>&\"'", "Tin nhắn chưa trả lời \U0001F605", wish)
+    for w, h in SIZES:
+        g = page(b, w, h, link(*names))
+        lead = g.inner_text(".lead")
+        check(f"{w}x{h} first line names both people", names[0] in lead and names[1] in lead, lead)
+        for o in ("weak", "good", "perfect", "over") if w == 390 else ("good",):
+            finish(g, o)
+            if o == "weak" or w != 390:
+                check(f"{w}x{h} '{o}' shows the full {len(wish)} character wish as text", g.inner_text(".result .wish") == wish)
+                r = g.evaluate("""(()=>{const q=s=>document.querySelector(s).getBoundingClientRect();const w=q('.words'),a=q('.acts');G=__mui.game.boxes().mui;
+                  const el=document.querySelector('.wish');return {top:w.top,bottom:w.bottom,acts:a.top,right:w.right,goat:G.y0,ab:a.bottom,clip:el.scrollWidth>el.clientWidth+1}})()""")
+                check(f"{w}x{h} wish is on screen, clear of Mùi and the buttons", r["top"] >= 0 and not r["clip"] and (w > 800 or r["bottom"] <= r["goat"]) and r["bottom"] <= r["acts"] and r["ab"] <= h, {k: v if isinstance(v, bool) else round(v) for k, v in r.items()})
+            if w == 390 and o != "over":
+                g.evaluate("__mui.game.again()")
+                g.evaluate("document.querySelector('.result').hidden=true")
+                g.wait_for_function("__mui.game.phase==='ready'")
+        check(f"{w}x{h} clean console", not g.logs, g.logs[:3] or "")
+        g.context.close()
+    evil = "<img src=x onerror=window.pwn=1>"
+    g = page(b, query=link(evil[:24], "<script>pwn=1</script>", "<svg onload=pwn=1>", evil))
+    finish(g)
+    check("markup in a link stays plain text", g.evaluate("window.pwn===undefined && !document.querySelector('.lead img,.lead svg,.result img,.result script,.words svg')") and g.inner_text(".result .wish") == evil)
+    g.context.close()
+    old = base64.urlsafe_b64encode(json.dumps({"v": 1, "f": "Minh", "t": "Lan", "w": "Năm mới vạn sự như ý", "h": "Lộc", "m": "mai"}, ensure_ascii=False).encode()).decode().rstrip("=")
+    g = page(b, query="?gift=" + old)
+    finish(g)
+    check("an old ?gift= link still delivers its wish", g.inner_text(".result .wish") == "Năm mới vạn sự như ý" and "Minh" in g.inner_text(".result .from"))
+    g.context.close()
+    for bad in ("?m=garbage", "?m=%%%", "?m=" + "A" * 5000, "?gift=garbage", link("a", "b", "", ""), "?m=bnVsbA"):
+        g = page(b, query=bad)
+        check(f"broken link {bad[:18]} falls back quietly", "Mùi giúp bạn" in g.inner_text(".lead") and not [l for l in g.logs if "pageerror" in l], g.logs[:2] or "")
+        g.context.close()
+
+
+@group
+def compose(b):
+    for w, h in SIZES:
+        g = page(b, w, h)
+        finish(g)
+        g.click("[data-a=compose]")
+        g.wait_for_timeout(1300)
+        r = g.evaluate("""(()=>{const s=document.querySelector('.sheet').getBoundingClientRect(),b=document.querySelector('.sheet [type=submit]').getBoundingClientRect(),p=__mui.game.boxes().page;
+          return {top:s.top,left:s.left,bottom:s.bottom,send:b.bottom,pageBottom:p.y1,pageTop:p.y0,pageRight:p.x1,sx:document.documentElement.scrollWidth}})()""")
+        clear = r["pageBottom"] <= r["top"] + 2 if w < 800 else r["pageRight"] <= r["left"]
+        check(f"{w}x{h} composer fits and the calendar stays visible above it", r["send"] <= h and r["bottom"] <= h + 1 and clear and r["pageTop"] >= 0 and r["sx"] <= w, {k: round(v) for k, v in r.items()})
+        g.context.close()
+    g = page(b)
+    finish(g)
+    g.click("[data-a=compose]")
+    g.wait_for_timeout(900)
+    ms = g.evaluate("""async()=>{const i=document.querySelector('[name=leave]');let worst=0;for(const t of ['B','Bà','Bài thuyết trình dở']){const a=performance.now();i.value=t;i.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));worst=Math.max(worst,performance.now()-a)}return worst}""")
+    check("the calendar follows typing within 150 ms", ms <= 150 and g.evaluate("__mui.game.cal.text") == "Bài thuyết trình dở", f"{ms:.0f} ms")
+    g.fill("[name=leave]", "Ừ" * 40)
+    g.fill("[name=wish]", "ế" * 200)
+    n = g.evaluate("[...document.querySelectorAll('[name=leave],[name=wish]')].map(e=>[...e.value].length)")
+    check("limits are 24 and 120 characters", n == [24, 120], n)
+    g.fill("[name=leave]", "   ")
+    g.click(".sheet [type=submit]")
+    check("an empty field is explained, nothing is sent", g.is_visible(".err") and g.is_visible(".edit"))
+    g.set_viewport_size({"width": 390, "height": 460})
+    g.wait_for_timeout(500)
+    g.focus("[name=wish]")
+    r = g.evaluate("(()=>{const a=document.querySelector('[name=wish]').getBoundingClientRect(),s=document.querySelector('.sheet').getBoundingClientRect();return [s.top,s.bottom,a.top,a.bottom]})()")
+    check("keyboard open (390x460): the sheet and the focused field stay on screen", r[0] >= 0 and r[1] <= 461 and r[2] >= r[0] and r[3] <= 461, [round(v) for v in r])
+    t = g.evaluate("fetch('/src/data/topics.ts').then(()=>import('/src/data/topics.ts')).then(m=>m.TOPICS.map(t=>[[...t.leave].length,[...t.wish].length,t.leave+' '+t.wish]))")
+    bad = [x[2] for x in t if x[0] > 24 or x[1] > 120 or re.search(r"\b(tiền|lương|nợ|giàu|cưới|chồng|vợ|ế|thất nghiệp|sếp|cân nặng|béo|mập|giảm cân)\b", x[2], re.I)]
+    check("at least 8 presets, in limits, no sensitive topics", len(t) >= 8 and not bad, bad or len(t))
+    check("clean console", not g.logs, g.logs[:3] or "")
+    g.context.close()
+
+
+@group
+def share(b):
+    # native share: success, then cancel
+    g = page(b, init="navigator.share=d=>{window.sent=d;return window.no?Promise.reject(new DOMException('x','AbortError')):Promise.resolve()};navigator.canShare=()=>true")
+    finish(g)
+    g.click("[data-a=compose]")
+    g.wait_for_timeout(700)
+    g.fill("[name=to]", "Bà Nội")
+    g.fill("[name=from]", "Trân")
+    g.evaluate("window.no=1")
+    g.click(".sheet [type=submit]")
+    g.wait_for_timeout(200)
+    check("cancelling the share keeps everything typed", g.is_visible(".edit") and g.input_value("[name=to]") == "Bà Nội" and g.input_value("[name=from]") == "Trân")
+    g.evaluate("window.no=0")
+    g.click(".sheet [type=submit]")
+    g.wait_for_selector(".sent:not([hidden])")
+    d = g.evaluate("window.sent")
+    check("native share gets a text and the link", "Trân" in d["text"] and "?m=" in d["url"], d["text"])
+    r = page(b, query="?" + d["url"].split("?")[1])
+    check("the recipient sees the names from the shared link", "Trân" in r.inner_text(".lead") and "Bà Nội" in r.inner_text(".lead"), r.inner_text(".lead"))
+    r.context.close()
+    g.click("[data-a=try]")
+    g.wait_for_timeout(500)
+    check("'Húc thử' previews the recipient's view", "Trân" in g.inner_text(".lead") and phase(g) == "ready", g.inner_text(".lead"))
+    finish(g, "perfect")
+    g.evaluate("window.sent=null")
+    g.click("[data-a=photo]")
+    g.wait_for_function("window.sent", timeout=4000)
+    s = g.evaluate("(async()=>{const f=sent.files[0];const i=await createImageBitmap(f);return [i.width,i.height,f.type,f.size]})()")
+    check("the photo is a PNG of at least 1080 px", max(s[:2]) >= 1080 and s[2] == "image/png", s)
+    check("clean console", not g.logs, g.logs[:3] or "")
+    g.context.close()
+    # no native share: clipboard, then a browser that refuses the clipboard too
+    for refuse in (False, True):
+        g = page(b, init="delete Navigator.prototype.share;" + ("Object.defineProperty(navigator,'clipboard',{value:undefined});document.execCommand=()=>false;" if refuse else ""), permissions=["clipboard-read", "clipboard-write"])
+        finish(g)
+        g.click("[data-a=compose]")
+        g.wait_for_timeout(600)
+        g.click(".sheet [type=submit]")
+        g.wait_for_selector(".sent:not([hidden])")
+        url = g.input_value(".url")
+        if refuse:
+            check("clipboard refused: the link is shown for manual copy", "?m=" in url and "Chạm giữ" in g.inner_text(".done"))
+        else:
+            check("no native share: the link is copied", url in g.evaluate("navigator.clipboard.readText()"))
+        g.context.close()
+
+
+@group
+def replay(b):
+    g = page(b)
+    finish(g, "perfect")
+    t = g.evaluate("""async()=>{const a=performance.now();document.querySelector('[data-a=again]').click();while(__mui.game.phase!=='ready')await new Promise(requestAnimationFrame);return performance.now()-a}""")
+    check("another round starts within 1 s", t <= 1000, f"{t:.0f} ms")
+    widths = [g.evaluate("__mui.game.zone.to-__mui.game.zone.from")]
+    for i in range(2, 13):
+        finish(g, "perfect") if i < 4 else play(g, "perfect")
+        if i == 2:
+            check("two perfect hits in a row are celebrated", g.inner_text(".streak").startswith("2 "), g.inner_text(".streak"))
+        g.evaluate("document.querySelector('[data-a=again]').click()")
+        g.evaluate("__mui.game.step(700)")
+        widths.append(g.evaluate("__mui.game.zone.to-__mui.game.zone.from"))
+    check("the sweet spot narrows and stops at 6 %", all(x >= y - 1e-9 for x, y in zip(widths, widths[1:])) and abs(widths[-1] - 0.06) < 1e-6 and widths[0] < 0.19, [round(x, 3) for x in widths])
+    check("streak counts every perfect hit", g.evaluate("__mui.streak") == 12, g.evaluate("__mui.streak"))
+    play(g, "good")
+    check("a non-perfect hit resets the streak", g.evaluate("__mui.streak") == 0)
+    g.context.close()
+
+
+@group
+def season(b):
+    for iso, head, lead in (("2026-12-31T23:59:59", "NĂM 2026", "2027"), ("2027-01-01T00:00:00", "BÍNH NGỌ", "Trước thềm"), ("2027-02-05T23:59:59", "BÍNH NGỌ", "Trước thềm"), ("2027-02-06T00:00:00", "BÍNH NGỌ", "Đầu năm")):
+        for tz in ("Asia/Ho_Chi_Minh", "America/Los_Angeles"):
+            g = page(b, query="?now=" + iso + "%2B07:00", timezone_id=tz)
+            got = g.evaluate("__mui.game.cal.header"), g.inner_text(".lead")
+            check(f"{iso} VN time, device in {tz}", got[0] == head and lead in got[1], got)
+            g.context.close()
+
+
+@group
+def fallback(b):
+    c = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    g = c.new_page()
+    errs = []
+    g.on("pageerror", lambda e: errs.append(str(e)))
+    g.add_init_script("HTMLCanvasElement.prototype.getContext=new Proxy(HTMLCanvasElement.prototype.getContext,{apply:(f,t,a)=>/webgl/.test(a[0])?null:Reflect.apply(f,t,a)});delete Navigator.prototype.share")
+    g.goto(URL + link("Minh", "Lan", "Nỗi buồn cũ", "Năm mới vui thật nhiều"))
+    g.wait_for_selector(".flat")
+    check("no WebGL: the page still shows what to leave behind", "Nỗi buồn cũ" in g.text_content(".flat"))
+    g.tap(".flat")
+    g.wait_for_selector(".result .wish")
+    check("no WebGL: one tap opens the wish", g.inner_text(".result .wish") == "Năm mới vui thật nhiều" and not errs, errs)
+    g.click("[data-a=compose]")
+    g.click("[data-a=copy]")
+    g.wait_for_selector(".sent:not([hidden])")
+    check("no WebGL: a wish can be sent", "?m=" in g.input_value(".url"))
+    c.close()
+    g = page(b, reduced_motion="reduce")
+    g.evaluate("__mui.game.force('perfect')")
+    w = g.evaluate("""async()=>{const G=__mui.game;let m=0;const t=performance.now();while(performance.now()-t<1500){await new Promise(requestAnimationFrame);const a=G.camera.position.x;G.camera.updateMatrixWorld();m=Math.max(m,G.reduced?0:1,G.slow<0.6&&false?1:0)}return [m,G.reduced]}""")
+    check("reduced motion is honoured", w == [0, True], w)
+    g.context.close()
+    g = page(b)
+    check("no audio before a gesture", g.evaluate("__mui.audio.ctx===null"))
+    g.click(".sound")
+    g.mouse.click(180, 500)
+    g.wait_for_timeout(200)
+    check("muted: nothing is created", g.evaluate("__mui.audio.ctx===null"))
+    g.reload()
+    g.wait_for_selector("#scene.on")
+    check("mute is remembered", g.get_attribute(".sound", "aria-label") == "Bật âm thanh")
+    g.click(".sound")
+    check("sound starts after switching it on", g.evaluate("__mui.audio.ctx!==null"))
     g.context.close()
 
 

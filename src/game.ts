@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { AudioEngine } from './core/audio';
 import { clamp, damp, easeInOutCubic, easeOutCubic, lerp, saturate, smoothstep } from './core/math';
 import { CAL_D, CAL_H, CalendarBlock } from './scene/calendar';
+import type { Play } from './flat';
 import { Confetti, Dust } from './scene/confetti';
 import { Mui } from './scene/mui';
 import { Stage, TRAY } from './scene/stage';
@@ -70,7 +71,7 @@ export function outcomeFor(c: number, z: Zone): Outcome {
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 
-export class Game {
+export class Game implements Play {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(27, 1, 1, 60);
@@ -96,6 +97,9 @@ export class Game {
   private shake = 0;
   private wipeT = -1;
   private wipeDir = 1;
+  /** 0 = all night, 1 = all day (also after a resize). */
+  private wipe = 0;
+  private rush = false;
   private wipeAt = new THREE.Vector2();
   private dawnSent = false;
   private inZone = false;
@@ -173,7 +177,7 @@ export class Game {
     this.mui.root.scale.setScalar(1.08);
     this.ratio = Math.min(window.devicePixelRatio || 1, 2);
     this.stage.setDawn(0);
-    this.setZone(0);
+    this.setStreak(0);
     this.resize();
   }
 
@@ -214,7 +218,11 @@ export class Game {
     return this.raf !== 0;
   }
 
-  setZone(streak: number): void {
+  setText(text: string, header: string): void {
+    this.cal.setText(text, header);
+  }
+
+  setStreak(streak: number): void {
     this.zone = zoneFor(streak);
     const mid = (this.zone.from + this.zone.to) / 2;
     v1.copy(START).addScaledVector(DIR, -BACK * mid - 0.3);
@@ -250,7 +258,12 @@ export class Game {
   /** Jumps to the wish while the result animation is still playing. */
   skip(): void {
     if (this.phase !== 'after' && this.phase !== 'run') return;
-    if (!this.cal.broken) return;
+    if (!this.cal.broken) {
+      // still building up to the break: hurry there, then come back here from break()
+      this.rush = true;
+      return;
+    }
+    this.rush = false;
     this.stop = 0;
     this.slow = 1;
     this.slowHold = 0;
@@ -389,7 +402,8 @@ export class Game {
     this.confetti.burst(hit, dir, 0.62 + 0.45 * k, this.reduced ? 0.4 : 0.55 + 0.45 * k);
     this.project(hit, this.wipeAt);
     this.hooks.onBreak(this.outcome);
-    this.at(this.outcome === 'perfect' ? 0.12 : 0.1, () => this.beginWipe(1));
+    this.at(this.outcome === 'perfect' ? 0.12 : 0.1, () => this.wipeT < 0 && this.wipe === 0 && this.beginWipe(1));
+    if (this.rush) this.skip();
   }
 
   /** Tips over backwards around its rear edge and shatters on the tray. */
@@ -497,6 +511,7 @@ export class Game {
   again(): void {
     if (this.phase !== 'done') return;
     this.events = [];
+    this.rush = false;
     this.calMove = null;
     this.confetti.clear();
     this.cal.reset();
@@ -568,6 +583,7 @@ export class Game {
       this.slow = damp(this.slow, 1, 6, dt);
       s = dt * this.slow;
     }
+    if (this.rush) s = dt * 5;
     this.sim += s;
     if (this.events.length) {
       const due = this.events.filter((e) => e.t <= this.sim);
@@ -700,7 +716,8 @@ export class Game {
     this.wipeT = Math.min(1, this.wipeT + dt / D);
     const reach = Math.hypot(this.width / this.height + Math.abs(this.wipeAt.x), 1 + Math.abs(this.wipeAt.y)) * 1.12;
     const k = this.wipeDir > 0 ? easeOutCubic(this.wipeT) * 0.55 + easeInOutCubic(this.wipeT) * 0.45 : 1 - easeInOutCubic(this.wipeT);
-    this.stage.setWipe(this.wipeAt.x, this.wipeAt.y, k <= 0.001 ? 0 : k * reach);
+    this.wipe = k <= 0.001 ? 0 : k;
+    this.stage.setWipe(this.wipeAt.x, this.wipeAt.y, this.wipe >= 0.999 ? 1e3 : this.wipe * reach);
     this.stage.setDawn(saturate(k * 1.3));
     if (this.wipeDir > 0 && !this.dawnSent && this.wipeT > 0.55) {
       this.dawnSent = true;
@@ -724,7 +741,7 @@ export class Game {
       out.w = portrait ? 3.1 : 5;
       out.h = portrait ? 6.6 : 4.4;
       out.nx = portrait ? 0 : 0.4;
-      out.ny = portrait ? -0.36 : -0.2;
+      out.ny = portrait ? (this.height < 700 ? -0.28 : -0.36) : -0.2;
       out.el = 0.2;
       return;
     }
