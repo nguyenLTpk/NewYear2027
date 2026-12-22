@@ -18,7 +18,7 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); 
 vec2 bank(vec2 p, float y0, float r, float off) {
   float cell = floor((p.x + off) / (r * 1.7));
   float x = mod(p.x + off, r * 1.7) - r * 0.85;
-  float rr = r * (0.82 + 0.18 * hash(vec2(cell, y0)));
+  float rr = r * (0.88 + 0.12 * hash(vec2(cell, y0))); // never below half a cell, or a gap shows
   float base = y0 + 0.05 * sin(cell * 2.4);
   float d = length(vec2(x, max(p.y - base, 0.0))) - rr;
   float aa = fwidth(p.y) * 1.3;

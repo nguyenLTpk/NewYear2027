@@ -81,6 +81,9 @@ export class View {
       void this.send();
     });
     this.form.addEventListener('input', (e) => this.input(e.target as HTMLInputElement));
+    this.form.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.isComposing) this.closeCompose(null);
+    });
     // while an IME is composing, trimming would eat half-typed diacritics
     this.form.addEventListener('compositionend', (e) => this.input(e.target as HTMLInputElement));
     const vv = window.visualViewport;
@@ -211,6 +214,11 @@ export class View {
     this.panel('edit');
     this.setPhase('drop');
     this.fitSheet();
+    this.hooks.onDraft(this.draft());
+  }
+
+  /** Sends the current draft to the calendar again (its header follows the date). */
+  redraft(): void {
     this.hooks.onDraft(this.draft());
   }
 

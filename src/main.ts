@@ -26,10 +26,9 @@ let photo: HTMLCanvasElement | null = null;
 let card: Promise<Blob | null> | null = null;
 
 /** Dev / QA: `?now=2027-01-10T12:00:00%2B07:00` previews another date. */
-const clock = (): number => {
-  const q = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('now') : null;
-  return q ? Date.parse(q) : Date.now();
-};
+const preview = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('now') : null;
+const shift = preview ? Date.parse(preview) - Date.now() : 0;
+const clock = (): number => Date.now() + shift;
 
 let soundOn = true;
 try {
@@ -129,6 +128,17 @@ function nextRound(): void {
 function paint(): void {
   play.setText(current.leave, seasonAt(clock()).header);
   setLead();
+}
+
+/** A page left open over midnight on 31 December or Giao Thừa changes its words by itself. */
+let shown = seasonAt(clock()).id;
+function followCalendar(): void {
+  const now = seasonAt(clock()).id;
+  if (now === shown) return;
+  if (view.composing) view.redraft();
+  else if (play.phase !== 'ready') return; // the next round repaints, or the next tick does
+  else paint();
+  shown = now;
 }
 
 function setLead(): void {
@@ -236,7 +246,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     drop();
     audio.suspend();
-  } else if (soundOn) audio.resume();
+  } else {
+    followCalendar();
+    if (soundOn) audio.resume();
+  }
 });
 window.addEventListener('resize', () => play.resize());
 
@@ -251,6 +264,8 @@ if (play instanceof Game) {
   // a slow font host: repaint the page once the real letters arrive
   void document.fonts?.ready.then(() => play.cal.repaint());
 }
+
+window.setInterval(followCalendar, 1000);
 
 if (import.meta.env.DEV) {
   Object.assign(window, { __mui: { game: play, audio, view, get photo() { return photo; }, get card() { return card; }, get streak() { return streak; } } });

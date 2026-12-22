@@ -28,7 +28,7 @@ const CAL_YAW = -0.44;
 const NORMAL = new THREE.Vector3(Math.sin(CAL_YAW), 0, Math.cos(CAL_YAW));
 /** Root position when the forehead touches the page. */
 const CONTACT = CAL_POS.clone().addScaledVector(NORMAL, CAL_D / 2 + 0.12).addScaledVector(DIR, -0.98);
-const START = CONTACT.clone().addScaledVector(DIR, -0.66);
+const START = CONTACT.clone().addScaledVector(DIR, -0.86);
 const BACK = 1.15;
 const CHARGE_TIME = 1.45;
 const HIT_LOCAL = { x: -0.42, y: -0.32 };
@@ -160,6 +160,12 @@ export class Game implements Play {
     this.env = makeEnvironment(this.renderer);
     this.scene.environment = this.env;
     this.scene.environmentIntensity = 0.24;
+
+    // phones drop the graphics context of background tabs: Three re-uploads everything except rendered light maps
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.env.dispose();
+      this.env = this.scene.environment = makeEnvironment(this.renderer);
+    });
 
     this.stage = new Stage(this.scene);
     this.cal = new CalendarBlock(this.scene);
@@ -382,7 +388,8 @@ export class Game implements Play {
     this.audio.drum(0, 0.4, 90);
     this.shake = 0.6;
     this.cal.mood = 'panic';
-    this.tossCalendar();
+    if (this.reduced) this.topple();
+    else this.tossCalendar();
     this.hopTo(v2.copy(CONTACT).addScaledVector(DIR, -0.42), 0.34, 0.2, () => {
       m.punch(3);
       this.puffAt(m.root.position, 6);
@@ -647,8 +654,8 @@ export class Game implements Play {
       // hooves over the rim: scramble, then lose
       this.teeter += dt;
       const t = this.teeter;
-      m.bodyPitch = -0.28 + Math.sin(t * 21) * 0.13;
-      m.gait = 1;
+      m.bodyPitch = -0.28 + (this.reduced ? 0 : Math.sin(t * 21) * 0.13);
+      m.gait = this.reduced ? 0.2 : 1;
       m.gaitSpeed = 34;
       m.headPitch = -0.35;
       m.root.position.copy(START).addScaledVector(DIR, -BACK * (1 + 0.06 * Math.sin(t * 15)));
@@ -697,8 +704,9 @@ export class Game implements Play {
     const u = Math.min(this.runT / this.runD, 1);
     m.root.position.lerpVectors(this.from, CONTACT, this.outcome === 'over' ? u : u * u * (0.55 + 0.45 * u));
     if (this.outcome === 'over') {
-      m.spin.rotation.x = u * Math.PI * 4;
-      m.root.position.y = Math.abs(Math.sin(u * Math.PI * 2)) * 0.22;
+      // reduced motion: slides in on the belly instead of tumbling
+      m.spin.rotation.x = this.reduced ? 0 : u * Math.PI * 4;
+      m.root.position.y = this.reduced ? 0 : Math.abs(Math.sin(u * Math.PI * 2)) * 0.22;
     }
     if (Math.random() < 0.6) this.dust.puff(m.root.position.x - DIR.x * 0.3, 0, m.root.position.z - DIR.z * 0.3, -DIR.x * 2, -DIR.z * 2, 0.26);
     if (u >= 1) {
@@ -744,7 +752,7 @@ export class Game implements Play {
       return;
     }
     const c = p === 'charge' || p === 'run' ? this.charge : 0;
-    out.f.set(-0.03 - c * 0.28, 1.32, 0.2);
+    out.f.set(-0.1 - c * 0.36, 1.32, 0.2);
     out.w = 4.2 + c * 0.75;
     out.h = portrait ? 5.6 : 5.1 + c * 0.2;
     out.nx = 0;
@@ -757,7 +765,7 @@ export class Game implements Play {
       if (!portrait) {
         out.h = 5.1;
         out.ny = 0;
-        out.nx = -0.36;
+        out.nx = this.height <= 500 ? -0.42 : -0.36;
       }
     }
   }

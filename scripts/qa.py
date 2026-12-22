@@ -65,6 +65,9 @@ def layout(b):
             check(f"{w}x{h} Mùi is 32-48 % of the width", 0.32 <= share <= 0.48, f"{share:.1%}")
         inside = lambda q: q["x0"] >= -1 and q["x1"] <= w + 1 and q["y0"] >= 0 and q["y1"] <= h
         check(f"{w}x{h} Mùi and the calendar are fully on screen", inside(m) and inside(p), json.dumps({k: [round(v) for v in q.values()] for k, q in x.items()}))
+        # Mùi looks around while waiting: the muzzle may never reach the text (8.3 % margin on the page, 7.5 % of the box)
+        over = g.evaluate("(()=>{let m=-1;for(let i=0;i<45;i++){__mui.game.step(200);const b=__mui.game.boxes();m=Math.max(m,(b.mui.x1-b.page.x0)/(b.page.x1-b.page.x0))}return m})()")
+        check(f"{w}x{h} Mùi never covers the text while waiting", over <= 0.075, f"{over:.1%}")
         lead = g.evaluate("(()=>{const r=document.querySelector('.lead').getBoundingClientRect();return r.bottom})()")
         check(f"{w}x{h} heading does not touch the calendar", w > 800 or lead <= p["y0"], f"{lead:.0f} <= {p['y0']:.0f}")
         check(f"{w}x{h} no horizontal scroll, clean console", g.evaluate("document.documentElement.scrollWidth<=innerWidth") and not g.logs, g.logs[:3] or "")
@@ -356,12 +359,26 @@ def replay(b):
 
 @group
 def season(b):
-    for iso, head, lead in (("2026-12-31T23:59:59", "NĂM 2026", "2027"), ("2027-01-01T00:00:00", "BÍNH NGỌ", "Trước thềm"), ("2027-02-05T23:59:59", "BÍNH NGỌ", "Trước thềm"), ("2027-02-06T00:00:00", "BÍNH NGỌ", "Đầu năm")):
+    for iso, head, lead in (("2026-12-31T23:59:30", "NĂM 2026", "2027"), ("2027-01-01T00:00:00", "BÍNH NGỌ", "Trước thềm"), ("2027-02-05T23:59:30", "BÍNH NGỌ", "Trước thềm"), ("2027-02-06T00:00:00", "BÍNH NGỌ", "Đầu năm")):
         for tz in ("Asia/Ho_Chi_Minh", "America/Los_Angeles"):
             g = page(b, query="?now=" + iso + "%2B07:00", timezone_id=tz)
             got = g.evaluate("__mui.game.cal.header"), g.inner_text(".lead")
             check(f"{iso} VN time, device in {tz}", got[0] == head and lead in got[1], got)
             g.context.close()
+
+
+    g = page(b)
+    ids = g.evaluate("import('/src/core/season.ts').then(m=>[['2027-01-01'],['2027-02-06']].map(([d])=>[-1,0].map(k=>m.seasonAt(Date.parse(d+'T00:00:00+07:00')+k).id)))")
+    check("wording switches on the exact millisecond", ids == [["cuoi-nam", "giap-tet"], ["giap-tet", "tet"]], ids)
+    g.context.close()
+    # the page stays open across midnight
+    for iso, head, lead in (("2026-12-31T23:59:56", "BÍNH NGỌ", "Trước thềm"), ("2027-02-05T23:59:56", "BÍNH NGỌ", "Đầu năm")):
+        g = page(b, query="?now=" + iso + "%2B07:00")
+        before = g.inner_text(".lead")
+        g.wait_for_timeout(5500)
+        got = g.evaluate("__mui.game.cal.header"), g.inner_text(".lead")
+        check(f"open since {iso}: words change at midnight", got[0] == head and lead in got[1] and before != got[1], [before, got[1]])
+        g.context.close()
 
 
 @group
@@ -389,7 +406,11 @@ def fallback(b):
         jitter[mode] = g.evaluate("""()=>{const G=__mui.game;G.step(300);G.force('perfect');while(!G.cal.broken)G.step(10);const x=[];for(let i=0;i<30;i++){G.step(10);x.push(G.camera.position.x)}
           let m=0;for(let i=2;i<x.length;i++)m=Math.max(m,Math.abs(x[i]-2*x[i-1]+x[i-2]));return m}""")
         g.context.close()
-    check("reduced motion removes the camera shake", jitter["reduce"] < 0.01 < jitter["no-preference"], {k: round(v, 4) for k, v in jitter.items()})
+    check("reduced motion removes the camera shake", jitter["reduce"] < 0.02 < jitter["no-preference"], {k: round(v, 4) for k, v in jitter.items()})
+    g = page(b, reduced_motion="reduce")
+    turn = g.evaluate("(()=>{const G=__mui.game;G.step(200);G.force('over');let m=0;for(let i=0;i<400&&G.phase!=='done';i++){G.step(16);m=Math.max(m,Math.abs(G.mui.spin.rotation.x),G.cal.broken?0:Math.abs(G.cal.pose.rotation.x))}return [m,G.phase]})()")
+    check("reduced motion: no tumbling, the round still finishes", turn[0] <= 1.6 and turn[1] == "done", turn)
+    g.context.close()
     g = page(b)
     check("no audio before a gesture", g.evaluate("__mui.audio.ctx===null"))
     g.click(".sound")

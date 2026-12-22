@@ -258,7 +258,7 @@ export class CalendarBlock {
     g.fillText(this.header, W / 2, 148, W - 120);
     // the thing to leave behind
     const text = (this.text || '…').toLocaleUpperCase('vi');
-    const area = { x: W / 2, y: 292, w: W - 130, h: H - 292 - 110 };
+    const area = { x: W / 2, y: 292, w: W - 170, h: H - 292 - 110 };
     const { lines, size } = fitText(g, text, area.w, area.h);
     g.font = `900 ${size}px ${FONT}`;
     g.fillStyle = '#241a3d';
