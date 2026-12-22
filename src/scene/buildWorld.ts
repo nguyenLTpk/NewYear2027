@@ -58,6 +58,8 @@ export interface World {
   flareGate(): void;
   shakeTree(strength: number): void;
   setReflectionScale(s: number): void;
+  /** Objects on this layer are drawn by the main camera only, never in the lake reflection (draw-call budget). */
+  hideLayerFromReflection(layer: number): void;
   resize(width: number, height: number, pixelRatio: number): void;
   dispose(): void;
 }
@@ -1076,9 +1078,11 @@ function buildAstrolabe(): AstrolabeHandle {
       dialMat.uniforms.uOpacity.value = vis;
       dialMat.uniforms.uGlow.value = glow;
       dial.rotation.z = spin * 0.08;
-      ringA.rotation.set(Math.sin(spin * 0.2) * 0.15, spin * 0.12, 0);
-      ringB.rotation.set(spin * 0.35, 0.6, spin * 0.2);
-      ringC.rotation.set(0.9, spin * -0.45, 0);
+      // the rings sway around a tilt instead of spinning all the way round: a torus seen edge-on
+      // collapses into a thin vertical stroke that read as a glitch right behind the finale dais
+      ringA.rotation.set(Math.sin(spin * 0.2) * 0.15, Math.sin(spin * 0.12) * 0.85, 0);
+      ringB.rotation.set(0.5 + Math.sin(spin * 0.35) * 0.5, 0.6, spin * 0.2);
+      ringC.rotation.set(0.9, Math.sin(spin * 0.45) * 0.7, 0);
     },
   };
 }
@@ -1419,6 +1423,16 @@ export function buildWorld(scene: THREE.Scene, lakeTexW: number, lakeTexH: numbe
     },
     setReflectionScale(sc: number) {
       reflectionScale = sc;
+    },
+    hideLayerFromReflection(layer: number) {
+      // Reflector clones the viewing camera once (layers included); strip the layer from every clone it hands out.
+      const r = lake.mesh as unknown as { getReflectionCamera(c: THREE.Camera): THREE.Camera };
+      const original = r.getReflectionCamera.bind(r);
+      r.getReflectionCamera = (c: THREE.Camera) => {
+        const rc = original(c);
+        rc.layers.disable(layer);
+        return rc;
+      };
     },
     setTheme,
     spawnRipple,

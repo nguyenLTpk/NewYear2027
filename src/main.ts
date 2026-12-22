@@ -27,7 +27,13 @@ import {
 } from './core/config';
 import { formatCompact, tetClock, tetLine } from './core/countdown';
 import { clamp, damp, easeInOutCubic, easeOutBack, lerp, smoothstep } from './core/math';
-import { store, type Atmosphere, type GiftPayload, type HotspotId, type Quality, type Theme, type WishLantern } from './core/state';
+import { store, type Atmosphere, type GameMode, type HotspotId, type Quality, type Theme, type WishLantern } from './core/state';
+import { DAIS } from './core/worldLayout';
+import { ACCESSORIES, isAccessory } from './data/accessories';
+import { ZODIACS, combinedBuffs } from './data/zodiacs';
+import { Archipelago, NO_REFLECT_LAYER } from './scene/archipelago';
+import { ParadeController } from './scene/paradeController';
+import { ZodiacParade } from './scene/zodiacs';
 import { makeEnvironment } from './core/textures';
 import { FORTUNES, getFortune, pickFortune, type Fortune } from './data/fortunes';
 import { AtmosphereSystem } from './scene/atmosphere';
@@ -39,8 +45,10 @@ import { LanternField, type Lantern, type LanternZone } from './scene/lanterns';
 import { CLIMAX_BURST_DELAYS, Particles, defaultClimaxLines } from './scene/particles';
 import { SkyLanterns } from './scene/skyLanterns';
 import { downloadCalligraphy, getChu } from './ui/calligraphy';
-import { Hud, type ShareFormData } from './ui/hud';
-import { buildShareUrl, canShareNative, copyText, downloadCard, readGiftFromUrl, sanitizeText, shareNative, LIMITS } from './ui/shareCard';
+import { Hud } from './ui/hud';
+import { ParadeFinaleTimeline } from './app/finaleTimeline';
+import { ShareFlow } from './app/shareFlow';
+import { LIMITS, canShareNative, readGiftFromUrl, sanitizeText } from './ui/shareCard';
 
 /* ────────────────────────────── helpers ────────────────────────────── */
 
@@ -65,6 +73,9 @@ const tmpV2 = new THREE.Vector3();
 const tmpV3 = new THREE.Vector3();
 const CAM_DIR = new THREE.Vector3(0, 0.16, 1).normalize();
 const ORBIT_TARGET = new THREE.Vector3(0, ISLAND_TOP + 1.4, 0);
+/** Ngắm 360° in Rước Xuân frames the whole archipelago. */
+const ORBIT_TARGET_PARADE = new THREE.Vector3(0, ISLAND_TOP + 0.4, 0);
+const CLASSIC_HINT = 'Giữ để lấy đà · Thả để húc đèn';
 
 const DISCOVERY_TOAST: Record<HotspotId, string> = {
   tree: 'Cây rung rinh — bao lì xì rơi xuống! Chạm vào bao để nhận lộc.',
@@ -89,9 +100,7 @@ const BLOOM_BASE = 0.24;
 
 /* ────────────────────────────── app ────────────────────────────── */
 
-class App {
-  /** Dev convenience: `__thienha.storeRef` (the dev hook itself is stripped from production). */
-  readonly storeRef = store;
+export class App {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(42, 1, 0.1, 600);
@@ -110,6 +119,23 @@ class App {
   private slashes = new SlashPool();
   private hud: Hud;
   private audio = new AudioEngine();
+  private arch: Archipelago;
+  private zodiacs: ZodiacParade;
+  private parade: ParadeController;
+  /** True once Rước Xuân gameplay has been entered (after the reveal). */
+  private paradeEntered = false;
+  private revealed = false;
+  private climaxKind: 'classic' | 'parade' = 'classic';
+  private paradePointer = -1;
+  private stickOn = false;
+  /** Reveal lanterns floating away after the hand-off to Rước Xuân (kept updating until gone). */
+  private lanternsLeaving = false;
+  /** Gieo Lộc card flow (hero shot, live preview, export, native share) and the Đại Hội timeline. */
+  private share!: ShareFlow;
+  private finale!: ParadeFinaleTimeline;
+  /** Sky-formation extents from computeFraming (hero shot of the finale). */
+  private climaxFit = { halfW: 8, halfH: 7 };
+  private groundFn = (x: number, z: number) => this.parade.ground(x, z);
 
   private raf = 0;
   private running = false;
@@ -227,20 +253,46 @@ class App {
     };
     this.skyLanterns = new SkyLanterns(this.particles.pointScale);
     this.scene.add(this.skyLanterns.group);
+    this.skyLanterns.setLayout(store.mode);
     store.wishLanterns.forEach((w) => this.skyLanterns.addUser(w, null));
     this.hotspots = new Hotspots({ tree: this.world.treeGroup, gate: this.world.gateGroup, goat: this.goat.root });
     this.scene.add(this.hotspots.group, this.trail.mesh, this.slashes.group);
 
+    // Quần Đảo Rước Xuân: small props live on a layer the lake reflection skips (draw-call budget)
+    this.camera.layers.enable(NO_REFLECT_LAYER);
+    this.world.hideLayerFromReflection(NO_REFLECT_LAYER);
+    this.arch = new Archipelago();
+    this.zodiacs = new ZodiacParade();
+    // Rượt Lộc: the fleeing companion scatters lucky coins Dê Ngọc can scoop up
+    this.zodiacs.onFootprint = (pos) => {
+      this.particles.sparkle(pos, 3);
+      this.parade.dropCoin(pos);
+    };
+    this.scene.add(this.arch.group, this.zodiacs.group);
+    this.lanterns.group.visible = store.mode === 'classic';
+
     this.hud = new Hud(uiRoot, {
       onStart: () => this.startReveal(),
-      onMute: () => store.setMuted(!store.muted),
+      onMusicToggle: () => store.setMusic(!store.music),
+      onSfxToggle: () => store.setSfx(!store.sfx),
+      onAccessoryBuy: (id) => {
+        const def = ACCESSORIES.find((a) => a.id === id);
+        if (!def) return;
+        if (store.buyAccessory(id, def.cost)) {
+          this.audio.coin();
+          this.audio.gong(0.05, 0.06);
+          this.hud.toast(`Đã mở khóa ${def.name} — Dê Ngọc diện ngay!`);
+        } else this.hud.toast(`Cần thêm ${(def.cost - store.wallet).toLocaleString('vi-VN')} Lộc nữa — húc lồng đèn trên cầu mây nhé!`);
+      },
+      onAccessoryToggle: (id) => store.toggleAccessory(id),
       onShareOpen: (wishId) => this.openShare(wishId),
       onShareClose: () => this.closeShare(),
       onContinue: () => this.continuePlay(),
-      onCopyLink: (d) => void this.copyLink(d),
-      onExport: (d) => void this.exportCard(d),
-      onNativeShare: (d) => void this.nativeShare(d),
-      onShareChange: (d) => buildShareUrl(this.toPayload(d)),
+      onCopyLink: (d) => void this.share.copyLink(d),
+      onExport: (d) => void this.share.exportCard(d),
+      onNativeShare: (d) => void this.share.nativeShare(d),
+      onShareChange: (d) => this.share.url(d),
+      onSharePreview: (d) => void this.share.preview(d),
       onReload: () => window.location.reload(),
       onCameraToggle: () => this.toggleCamera(),
       onThemeToggle: () => {
@@ -258,16 +310,92 @@ class App {
         this.hud.flash('gold');
       },
       onChuBrush: () => this.audio.brush(1.4),
+      onModeChange: (m) => this.setMode(m),
+      onMeet: () => this.parade.meet(),
+      onRadarToggle: () => {
+        store.setRadarMini(!store.radarMini);
+        this.hud.setRadarMini(store.radarMini);
+      },
+      onZodiacGo: (id) => {
+        if (!this.ensureParade()) return;
+        this.parade.goToZodiac(id);
+      },
+      onZodiacReplay: (id) => {
+        if (!this.ensureParade()) return;
+        this.parade.replay(id);
+      },
+      onCard12: () => void this.share.exportCard12(),
+      onChimeBeat: (i, perfect, freq) => {
+        this.audio.chimeNote(freq, perfect);
+        this.parade.chimeHit(i, perfect);
+      },
+      onDuelTap: (level, onBeat) => this.parade.duelHit(level, onBeat),
+      onDuelBeat: (i) => this.audio.drum(0, i % 4 === 0 ? 0.2 : 0.12, i % 4 === 0 ? 84 : 110),
+      onEncourage: () => this.audio.laugh(),
       onChuDownload: (id) => {
         const chu = getChu(id);
         if (chu) void downloadCalligraphy(chu).then(() => this.hud.toast('Đã tải chữ — treo lên cho nhà thêm lộc!'));
       },
     });
 
+    this.parade = new ParadeController({
+      camera: this.camera,
+      goat: this.goat,
+      zodiacs: this.zodiacs,
+      arch: this.arch,
+      world: this.world,
+      particles: this.particles,
+      audio: this.audio,
+      hud: this.hud,
+      toScreen: (v) => this.toScreen(v),
+      startFinale: () => this.startParadeFinale(),
+      impact: (pos, power) => {
+        // horn clash / headbutt: short hitstop, camera shake, golden slash arcs and sparks
+        this.hitstop = Math.max(this.hitstop, 0.03 + 0.035 * power);
+        this.shake = Math.max(this.shake, 0.04 + 0.1 * power);
+        this.slashes.spawn(pos, this.camera, PALETTE.gold);
+        this.particles.sparkle(pos, Math.round(8 + 22 * power));
+        if (power >= 0.5) this.audio.duelTap(power);
+      },
+    });
+    this.scene.add(this.parade.fxGroup);
+    this.share = new ShareFlow({
+      renderer: this.renderer,
+      camera: this.camera,
+      goat: this.goat,
+      hotspots: this.hotspots,
+      particles: this.particles,
+      world: this.world,
+      hud: this.hud,
+      composer: () => this.composer,
+      sizeBloom: (w, h, pr) => this.sizeBloom(w, h, pr),
+      renderFrame: () => this.renderFrame(),
+      onResize: () => this.onResize(),
+      ground: (x, z) => this.parade.ground(x, z),
+      paradeEntered: () => this.paradeEntered,
+      climaxTarget: () => this.framing.climax.target,
+      climaxFit: () => this.climaxFit,
+    });
+    this.finale = new ParadeFinaleTimeline({
+      goat: this.goat,
+      zodiacs: this.zodiacs,
+      particles: this.particles,
+      world: this.world,
+      audio: this.audio,
+      shake: (v) => (this.shake = Math.max(this.shake, v)),
+    });
     this.wireStore();
     this.applyTheme(store.theme);
-    this.audio.setMuted(store.muted);
-    this.hud.setMuted(store.muted);
+    this.hud.setMode(store.mode);
+    this.hud.setRecruited(store.recruited, store.badge12);
+    this.hud.setRadarMini(store.radarMini);
+    this.hud.setLanternLog(store.wishLanterns, store.giftsReceived);
+    this.audio.setMusic(store.music);
+    this.audio.setSfx(store.sfx);
+    this.audio.setMood(store.atmosphere);
+    this.hud.setAudioToggles(store.music, store.sfx);
+    this.goat.setAccessories(store.equipped.filter(isAccessory));
+    this.hud.setWardrobe(store.wallet, store.owned, store.equipped);
     this.hud.setDrops(0);
     this.hud.setMood(store.atmosphere);
     this.hud.setCameraMode('play');
@@ -386,18 +514,29 @@ class App {
       }),
       store.on('combo', (n) => this.hud.setCombo(n)),
       store.on('theme', (t) => this.applyTheme(t)),
-      store.on('muted', (m) => {
-        this.audio.setMuted(m);
-        this.hud.setMuted(m);
-        if (!m) this.audio.startPad();
+      store.on('music', (on) => {
+        this.audio.setMusic(on);
+        this.hud.setAudioToggles(store.music, store.sfx);
+      }),
+      store.on('sfx', (on) => {
+        this.audio.setSfx(on);
+        this.hud.setAudioToggles(store.music, store.sfx);
+      }),
+      store.on('wallet', (w) => this.hud.setWardrobe(w, store.owned, store.equipped)),
+      store.on('wardrobe', (eq) => {
+        this.goat.setAccessories(eq.filter(isAccessory));
+        this.hud.setWardrobe(store.wallet, store.owned, eq);
       }),
       store.on('unlock', () => this.hud.setUnlocked(this.unlockedFortunes())),
+      store.on('wishLanterns', (list) => this.hud.setLanternLog(list, store.giftsReceived)),
       store.on('atmosphere', (a) => {
         this.atmosphere.setMood(a);
+        this.audio.setMood(a);
         this.hud.setMood(a);
         if (this.moodReady && store.state === 'PLAYING') this.hud.toast(MOOD_TOAST[a]);
       }),
       store.on('cameraMode', (m) => this.hud.setCameraMode(m)),
+      store.on('mode', (m) => this.applyMode(m)),
       store.on('quality', (q: Quality) => this.setEffectiveQuality(q === 'smooth' ? 'smooth' : 'high', q === 'auto')),
     );
   }
@@ -505,6 +644,12 @@ class App {
       return;
     }
     if (store.state !== 'PLAYING' || this.pointer.id !== -1) return;
+    if (this.paradeEntered) {
+      // Rước Xuân: a press becomes a tap-to-move, or a thumbstick once it drags
+      this.paradePointer = e.pointerId;
+      this.stickOn = false;
+      return;
+    }
     this.pointer.id = e.pointerId;
     this.pointer.down = true;
     this.beginCharge();
@@ -518,11 +663,26 @@ class App {
       t.y = e.clientY;
     }
     if (e.pointerId === this.press.id && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 9) this.press.moved = true;
+    if (e.pointerId === this.paradePointer && store.cameraMode === 'play') {
+      const dx = e.clientX - this.press.x;
+      const dy = e.clientY - this.press.y;
+      if (!this.stickOn && Math.hypot(dx, dy) > 12) {
+        this.stickOn = true;
+        this.hud.showStick(this.press.x, this.press.y);
+      }
+      if (this.stickOn) {
+        const len = Math.hypot(dx, dy);
+        const k = len > 56 ? 56 / len : 1;
+        this.parade.stickUpdate((dx * k) / 56, (dy * k) / 56);
+        this.hud.moveStick(dx * k * 0.64, dy * k * 0.64);
+      }
+      return;
+    }
     if (store.cameraMode !== 'orbit') return;
     if (this.touches.size === 2) {
       const [a, b] = [...this.touches.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (this.pinchDist > 0) this.orbit.tRadius = clamp(this.orbit.tRadius * (this.pinchDist / d), 8, 34);
+      if (this.pinchDist > 0) this.orbit.tRadius = clamp(this.orbit.tRadius * (this.pinchDist / d), 8, this.orbitMax());
       this.pinchDist = d;
     } else if (this.orbit.dragging && e.pointerId === this.press.id) {
       const dx = e.clientX - this.orbit.lastX;
@@ -539,8 +699,20 @@ class App {
     if (this.touches.size < 2) this.pinchDist = 0;
     const isPress = e.pointerId === this.press.id;
     const tap = isPress && !this.press.moved && performance.now() - this.press.t < TAP_MS;
+    const paradeTap = isPress && !this.press.moved && performance.now() - this.press.t < 450;
     if (isPress) this.press.id = -1;
     this.orbit.dragging = false;
+
+    if (e.pointerId === this.paradePointer) {
+      this.paradePointer = -1;
+      this.updatePointer(e);
+      if (this.stickOn) {
+        this.stickOn = false;
+        this.parade.stickEnd();
+        this.hud.hideStick();
+      } else if (paradeTap && !this.handleTap()) this.parade.tap(this.pointer.ndc);
+      return;
+    }
 
     if (e.pointerId === this.pointer.id) {
       this.updatePointer(e);
@@ -562,6 +734,12 @@ class App {
     this.touches.delete(e.pointerId);
     this.orbit.dragging = false;
     if (e.pointerId === this.press.id) this.press.id = -1;
+    if (e.pointerId === this.paradePointer) {
+      this.paradePointer = -1;
+      this.stickOn = false;
+      this.parade.stickEnd();
+      this.hud.hideStick();
+    }
     if (e.pointerId !== this.pointer.id) return;
     this.cancelPress();
   }
@@ -576,13 +754,21 @@ class App {
   private onWheel(e: WheelEvent): void {
     if (store.cameraMode !== 'orbit') return;
     e.preventDefault();
-    this.orbit.tRadius = clamp(this.orbit.tRadius * (1 + clamp(e.deltaY, -120, 120) * 0.0012), 8, 34);
+    this.orbit.tRadius = clamp(this.orbit.tRadius * (1 + clamp(e.deltaY, -120, 120) * 0.0012), 8, this.orbitMax());
+  }
+
+  private orbitMax(): number {
+    return store.mode === 'parade' ? 46 : 34;
   }
 
   private onKey(e: KeyboardEvent, down: boolean): void {
     if (this.hud.shareOpen || this.overlayOpen) return;
     const target = e.target as HTMLElement | null;
     if (target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName)) return;
+    if (this.paradeEntered && store.state === 'PLAYING') {
+      if (store.cameraMode === 'play' && !(e.repeat && (e.code === 'Space' || e.code === 'Enter')) && this.parade.handleKey(e.code, down)) e.preventDefault();
+      return;
+    }
     if (e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
       if (e.repeat) return;
@@ -697,7 +883,8 @@ class App {
   private collectLiXi(index: number): void {
     const pos = this.hotspots.collect(index);
     if (!pos) return;
-    const jackpot = Math.random() < 0.06;
+    // Dần "Hổ Vận" doubles the 888 jackpot chance in Rước Xuân
+    const jackpot = Math.random() < 0.06 * (store.mode === 'parade' ? combinedBuffs(store.recruited).jackpot : 1);
     const amount = jackpot ? 888 : LIXI_AMOUNTS[Math.floor(Math.random() * LIXI_AMOUNTS.length)];
     this.particles.sparkle(pos, jackpot ? 60 : 26);
     this.audio.coin();
@@ -731,9 +918,9 @@ class App {
     }
     this.cancelPress();
     // start the orbit from wherever the camera is now, so the switch is seamless
-    tmpV.copy(this.camPos).sub(ORBIT_TARGET);
+    tmpV.copy(this.camPos).sub(store.mode === 'parade' ? ORBIT_TARGET_PARADE : ORBIT_TARGET);
     const r = tmpV.length();
-    this.orbit.radius = this.orbit.tRadius = clamp(r, 8, 34);
+    this.orbit.radius = this.orbit.tRadius = clamp(store.mode === 'parade' ? Math.max(r, 24) : r, 8, this.orbitMax());
     this.orbit.theta = this.orbit.tTheta = Math.atan2(tmpV.x, tmpV.z);
     this.orbit.phi = this.orbit.tPhi = clamp(Math.acos(clamp(tmpV.y / r, -1, 1)), 0.3, 1.58);
     store.setCameraMode('orbit');
@@ -753,6 +940,10 @@ class App {
     this.hud.hideIntro();
     this.lanterns.layout(this.zone);
     this.lanterns.setIgnite(0);
+    // the eight lộc lanterns light up in both modes; in Rước Xuân they float away once play begins
+    this.lanterns.group.visible = true;
+    this.revealed = true;
+    if (store.mode === 'parade') this.arch.setVisible(true);
     this.revealFlags = { splash: false, chord: false, lanterns: 0 };
   }
 
@@ -801,6 +992,8 @@ class App {
       this.hud.setHint(true);
       this.audio.startPad();
       this.moodReady = true;
+      this.hud.setPlayChrome(true);
+      this.applyMode(store.mode);
       this.deliverGift();
     }
   }
@@ -810,6 +1003,8 @@ class App {
     const g = store.gift;
     if (!g || this.giftShown) return;
     this.giftShown = true;
+    store.addReceivedGift(g);
+    this.hud.setLanternLog(store.wishLanterns, store.giftsReceived);
     this.skyLanterns.addUser({ id: 'gift', text: g.wish, author: g.from, seed: 2027, t: 0 }, tmpV.set(0.6, LAKE_Y + 0.2, 2.2), true);
     this.world.spawnRipple(0.6, 2.2, 1.0);
     this.world.spawnRing(tmpV.set(0.6, LAKE_Y + 0.03, 2.2), 3, '#f6c85f');
@@ -862,6 +1057,7 @@ class App {
     this.audio.land(impact);
     if (impact > 9) this.shake = Math.max(this.shake, 0.06);
     store.setCombo(0);
+    if (store.state === 'CLIMAX_FINALE' && this.climaxKind === 'parade') this.finale.onLand(pos);
   }
 
   /**
@@ -869,8 +1065,10 @@ class App {
    * morph into the caption (the recipient's name on gift links), every sky lantern lifts at once,
    * the chrome fades out and the original finale tune plays.
    */
-  private startClimax(lines?: string[], line?: string): void {
+  private startClimax(lines?: string[], line?: string, kind: 'classic' | 'parade' = 'classic'): void {
     if (!store.transition('CLIMAX_FINALE')) return;
+    this.climaxKind = kind;
+    this.hud.setClimaxVariant(kind);
     this.cancelPress();
     const g = store.gift;
     const portrait = this.camera.aspect < 0.9;
@@ -883,11 +1081,12 @@ class App {
     this.lanterns.setSuspended(true);
     this.particles.startClimax();
     this.audio.climax(CLIMAX_BURST_DELAYS, 0.5);
+    this.audio.duck(true);
     this.hud.hideWish();
     this.hud.setHint(false);
     this.hud.setCinematic(true);
     this.hud.flash('white');
-    this.goat.superLeap();
+    if (kind === 'classic') this.goat.superLeap();
     this.goat.uniforms.uRimBase.value = 0.95;
     this.skyLanterns.setSurge(1);
     this.atmosphere.setFocus(1);
@@ -897,7 +1096,29 @@ class App {
     this.climaxLocked = false;
   }
 
+  /**
+   * Đại Hội Đinh Mùi 2027: Dê Ngọc glides onto the dais before Cổng Tam Quan, the eleven companions
+   * fly into a bowing golden horseshoe arc, the reverse waterfall erupts into fireworks and the
+   * particle morph forms the twin horns around "ĐINH MÙI 2027".
+   */
+  private startParadeFinale(): void {
+    if (store.state !== 'PLAYING' || !this.paradeEntered || !this.parade.allRecruited) return;
+    this.parade.beginFinale();
+    this.zodiacs.formArc(DAIS.x, DAIS.z, this.world.islandTopY() + 0.1);
+    this.arch.setDais(true);
+    this.startClimax(defaultClimaxLines(this.camera.aspect < 0.9), 'Đoàn Rước 12/12 — Đại Hội Đinh Mùi 2027!', 'parade');
+    // startClimax() changed the state, which TypeScript's narrowing above cannot see
+    if ((store.state as string) !== 'CLIMAX_FINALE') return;
+    this.audio.paradeCascade();
+    this.finale.begin(this.time);
+    if (store.awardBadge12()) {
+      this.hud.setRecruited(store.recruited, true);
+      window.setTimeout(() => this.hud.toast('Huy hiệu mới: Đoàn Rước 12/12', 3600), 6800);
+    }
+  }
+
   private endClimaxFx(): void {
+    this.audio.duck(false);
     this.hud.setCinematic(false);
     this.skyLanterns.setSurge(0);
     this.atmosphere.setFocus(0);
@@ -911,7 +1132,13 @@ class App {
     this.particles.endClimax();
     this.lanterns.setSuspended(false);
     this.endClimaxFx();
+    this.finale.reset();
+    if (this.climaxKind === 'parade') {
+      this.zodiacs.releaseArc();
+      this.arch.setDais(false);
+    }
     store.transition('PLAYING');
+    if (this.climaxKind === 'parade') this.parade.endFinale();
     if (!this.springMorning) {
       this.springMorning = true;
       this.hud.toast('Bình minh Mùng Một — hái lộc tiếp nào!', 3200);
@@ -939,7 +1166,7 @@ class App {
   /** Mood is part of the story: night → Giao Thừa (≥ 4 drops, finale) → dawn of Mùng 1 after the first finale. */
   private updateMood(climaxView: boolean): void {
     let mood: Atmosphere = this.springMorning ? 'dawn' : 'night';
-    if ((!this.springMorning && store.drops >= 4) || climaxView || this.time < this.giaoThuaUntil) mood = 'newyear';
+    if ((!this.springMorning && this.progress() >= 4) || climaxView || this.time < this.giaoThuaUntil) mood = 'newyear';
     if (store.state === 'INTRO_REFLECTION' || store.state === 'REVEAL_RISE') mood = 'night';
     store.setAtmosphere(mood);
   }
@@ -976,10 +1203,76 @@ class App {
     this.hud.setCountdownChip(clock.phase === 'before' ? formatCompact(rem) : null);
   }
 
+  /** World progress on the 0..8 evolution scale: drops in Húc Đèn, recruited companions in Rước Xuân. */
+  private progress(): number {
+    if (store.mode === 'classic') return store.drops;
+    if (store.state === 'CLIMAX_FINALE' && this.climaxKind === 'parade') return 8;
+    return Math.min(7.9, (store.recruited.length * 8) / ZODIACS.length);
+  }
+
+  private setMode(m: GameMode): void {
+    if (m === store.mode) return;
+    if (store.state !== 'PLAYING') {
+      this.hud.toast('Đổi chế độ sau khi màn hiện tại kết thúc nhé');
+      return;
+    }
+    if (store.cameraMode === 'orbit') store.setCameraMode('play');
+    store.setMode(m);
+    this.hud.toast(m === 'parade' ? 'Rước Xuân — dẫn Dê Ngọc đi gặp 11 con giáp' : 'Húc Đèn — giữ lấy đà, thả để húc lồng đèn');
+  }
+
+  /** Switches to Rước Xuân if needed; false while a finale / modal blocks it. */
+  private ensureParade(): boolean {
+    if (store.mode !== 'parade') this.setMode('parade');
+    return store.mode === 'parade' && this.paradeEntered;
+  }
+
+  /** Applies a mode to the world: archipelago + companions for Rước Xuân, the lantern field for Húc Đèn. */
+  private applyMode(m: GameMode): void {
+    this.hud.setMode(m);
+    this.skyLanterns.setLayout(m);
+    if (m === 'parade') {
+      this.climaxPending = -1;
+      this.cancelPress();
+      if (this.lanterns.group.visible && this.lanterns.anyVisible && store.state === 'PLAYING') {
+        // the freshly lit lộc lanterns float up into the night instead of vanishing
+        this.lanterns.release();
+        this.lanternsLeaving = true;
+        this.audio.releaseLantern();
+      } else {
+        this.lanterns.group.visible = false;
+      }
+      this.arch.setVisible(this.revealed);
+      if (store.state === 'PLAYING' && !this.paradeEntered) {
+        this.parade.enter();
+        this.paradeEntered = true;
+        this.zodiacs.setVisible(true);
+      }
+    } else {
+      if (this.paradeEntered) {
+        this.parade.exit();
+        this.paradeEntered = false;
+      }
+      this.zodiacs.setVisible(false);
+      this.arch.setVisible(false);
+      this.arch.setBeacon(false);
+      this.lanternsLeaving = false;
+      this.lanterns.setSuspended(false);
+      this.lanterns.group.visible = true;
+      this.goat.airborne = false;
+      this.goat.vel.set(0, 0, 0);
+      this.goat.pos.set(0, this.world.islandTopY() + 0.1, GOAT_Z);
+      this.hud.setBuffChips([]);
+      if (store.state === 'PLAYING') this.hud.setHint(true, CLASSIC_HINT, true);
+    }
+    this.hud.setDrops(store.drops);
+  }
+
   private openShare(wishId?: string): void {
     if (!store.transition('SHARE_MODAL')) return;
     this.cancelPress();
     this.hud.setCinematic(false);
+    this.share.prepare();
     const unlocked = this.unlockedFortunes();
     this.hud.setUnlocked(unlocked);
     this.hud.openShare({
@@ -997,52 +1290,8 @@ class App {
 
   private closeShare(): void {
     this.hud.closeShare();
+    this.share.release();
     store.transition(store.returnState);
-  }
-
-  private toPayload(d: ShareFormData): GiftPayload {
-    return {
-      from: sanitizeText(d.from, LIMITS.name),
-      to: sanitizeText(d.to, LIMITS.name),
-      wish: sanitizeText(d.wish, LIMITS.wish),
-      title: sanitizeText(d.title, LIMITS.title),
-      theme: d.theme,
-      score: Math.max(0, Math.floor(d.score)),
-      chu: getChu(d.chu) ? d.chu : '',
-    };
-  }
-
-  /** Native share sheet (Zalo, Messenger…) — called straight from the click so user activation holds. */
-  private async nativeShare(d: ShareFormData): Promise<void> {
-    const payload = this.toPayload(d);
-    const url = buildShareUrl(payload);
-    const text = `${payload.from ? `${payload.from} gửi` : 'Gửi'} ${payload.to || 'bạn'} một bao lì xì Xuân Đinh Mùi 2027 — mở ra xem nhé!`;
-    const res = await shareNative({ title: 'Thiệp Tết Đinh Mùi 2027', text, url });
-    if (res === 'shared') this.hud.toast('Đã gửi lì xì Xuân!');
-    else if (res === 'unsupported') await this.copyLink(d);
-  }
-
-  private async copyLink(d: ShareFormData): Promise<void> {
-    const ok = await copyText(buildShareUrl(this.toPayload(d)));
-    this.hud.toast(ok ? 'Đã sao chép liên kết chúc Tết!' : 'Chưa sao chép được — hãy chọn liên kết và sao chép thủ công.');
-  }
-
-  private async exportCard(d: ShareFormData): Promise<void> {
-    const payload = this.toPayload(d);
-    try {
-      await downloadCard({
-        payload,
-        url: buildShareUrl(payload),
-        snapshot: () => {
-          this.renderFrame();
-          return this.renderer.domElement;
-        },
-      });
-      this.hud.toast('Đã tải thiệp PNG — gửi ngay cho người thương!');
-    } catch (err) {
-      console.error(err);
-      this.hud.toast('Không tạo được thiệp, vui lòng thử lại.');
-    }
   }
 
   /* ── framing ── */
@@ -1087,6 +1336,8 @@ class App {
     const bottom = ISLAND_TOP - 2.6;
     const cHalfH = (top - bottom) / 2 + 0.5;
     const cHalfW = 7.3 * formScale + 0.7;
+    this.climaxFit.halfW = cHalfW;
+    this.climaxFit.halfH = cHalfH;
     const dClimax = Math.max(cHalfH / tanC, cHalfW / (tanC * aspect));
     climax.target.set(0, (top + bottom) / 2, CLIMAX_CENTER_Z * 0.5);
     climax.pos.copy(climax.target).addScaledVector(CAM_DIR, dClimax);
@@ -1159,10 +1410,15 @@ class App {
       o.phi = damp(o.phi, o.tPhi, 6, dt);
       o.radius = damp(o.radius, o.tRadius, 6, dt);
       if (!o.dragging && this.touches.size === 0) o.tTheta += dt * 0.06; // slow showcase drift
-      desiredTarget.copy(ORBIT_TARGET);
+      desiredTarget.copy(store.mode === 'parade' ? ORBIT_TARGET_PARADE : ORBIT_TARGET);
       if (st !== 'PLAYING') desiredTarget.y += 2.5;
       desiredPos.setFromSphericalCoords(o.radius, o.phi, o.theta).add(desiredTarget);
       fov = 46;
+    } else if (this.paradeEntered && (st === 'PLAYING' || (st === 'SHARE_MODAL' && store.returnState === 'PLAYING'))) {
+      const pose = this.parade.cameraPose(dt, this.camera.aspect);
+      desiredPos.copy(pose.pos);
+      desiredTarget.copy(pose.target);
+      fov = pose.fov;
     } else if (st === 'CLIMAX_FINALE') {
       // follow the goat's leap up close, then pull back to the full sky formation
       const c = this.framing.climax;
@@ -1178,7 +1434,8 @@ class App {
       desiredTarget.copy(f.target);
       fov = f.fov;
     }
-    if (!orbiting) {
+    const following = this.paradeEntered && st !== 'CLIMAX_FINALE';
+    if (!orbiting && !following) {
       // subtle pointer / tilt parallax
       const px = this.tilt.active ? this.tilt.x : this.pointer.ndc.x;
       const py = this.tilt.active ? -this.tilt.y : this.pointer.ndc.y;
@@ -1189,7 +1446,7 @@ class App {
     }
 
     const snap = st === 'REVEAL_RISE' || st === 'INTRO_REFLECTION';
-    const lambda = snap ? 8 : orbiting ? 7 : st === 'CLIMAX_FINALE' ? 3.6 : 2.2;
+    const lambda = snap ? 8 : orbiting ? 7 : st === 'CLIMAX_FINALE' ? 3.6 : following ? 3.4 : 2.2;
     this.camPos.x = damp(this.camPos.x, desiredPos.x, lambda, dt);
     this.camPos.y = damp(this.camPos.y, desiredPos.y, lambda, dt);
     this.camPos.z = damp(this.camPos.z, desiredPos.z, lambda, dt);
@@ -1260,13 +1517,14 @@ class App {
 
     if (st === 'REVEAL_RISE') this.updateReveal();
 
+    const classic = store.mode === 'classic';
     if (st === 'PLAYING') {
-      if (this.pointer.down && !this.goat.airborne && !this.goat.charging && !orbiting) this.beginCharge();
-      this.goat.steerX = this.goat.airborne && this.pointer.down && !this.pointer.keyboard ? this.aim.x : null;
-      if (this.goat.airborne) {
+      if (classic && this.pointer.down && !this.goat.airborne && !this.goat.charging && !orbiting) this.beginCharge();
+      this.goat.steerX = classic && this.goat.airborne && this.pointer.down && !this.pointer.keyboard ? this.aim.x : null;
+      if (this.goat.airborne && classic) {
         const hit = this.lanterns.checkHit(this.goat.centerWorld(tmpV), GOAT_RADIUS);
         if (hit) this.onLanternHit(hit);
-      } else {
+      } else if (!this.goat.airborne) {
         const env = this.hotspots.nearGoat(this.goat.pos);
         if (env >= 0) this.collectLiXi(env);
       }
@@ -1299,17 +1557,17 @@ class App {
       const target = st === 'CLIMAX_FINALE' ? (t < 2.6 ? 0.52 : t < 6 ? 0.4 : 0.3) : BLOOM_BASE;
       this.bloom.strength = damp(this.bloom.strength, target, 3, dt);
     }
-    this.evolution = damp(this.evolution, store.drops, 1.4, dt);
+    this.evolution = damp(this.evolution, this.progress(), 1.4, dt);
     const evo = this.evolution;
     this.world.setEvolution(evo);
     this.world.setGatePulse(climaxView ? 0.6 : smoothstep(6.4, 7.0, evo));
     this.world.setAstrolabeGlow(climaxView ? 1 : smoothstep(6.5, 8, evo) * 0.4);
     this.skyLanterns.setLevel(smoothstep(4.4, 5.9, evo));
     this.particles.fireflyLevel = (0.12 + 0.88 * smoothstep(0.4, 1.3, evo)) * this.atmosphere.fireflies;
-    const tier = tierIndex(store.drops);
+    const tier = tierIndex(Math.floor(this.progress()));
     if (tier > this.lastTier && st === 'PLAYING') {
       this.audio.tierUp(tier);
-      if (store.drops === 7) this.audio.resonance();
+      if (classic && store.drops === 7) this.audio.resonance();
     }
     this.lastTier = tier;
 
@@ -1322,11 +1580,19 @@ class App {
     this.atmosphere.update(dt, this.time, this.camera);
     this.renderer.toneMappingExposure = this.atmosphere.exposure;
     this.world.update(simDt, this.time);
-    this.goat.groundY = this.world.islandTopY() + 0.1;
+    if (!this.goat.roam) this.goat.groundY = this.world.islandTopY() + 0.1;
     this.particles.islandY = this.world.islandTopY();
-    const lookTarget = st === 'CLIMAX_FINALE' ? tmpV2.set(0, CLIMAX_CENTER_Y, CLIMAX_CENTER_Z + 6) : st === 'PLAYING' && !orbiting ? this.look : null;
+    if (this.paradeEntered) this.parade.update(simDt, this.time, st === 'PLAYING' && !orbiting && !this.overlayOpen);
+    this.finale.update(this.time, st === 'CLIMAX_FINALE' && this.climaxKind === 'parade');
+    const lookTarget = st === 'CLIMAX_FINALE' ? tmpV2.set(0, CLIMAX_CENTER_Y, CLIMAX_CENTER_Z + 6) : st === 'PLAYING' && !orbiting && classic ? this.look : null;
     this.goat.update(simDt, this.time, lookTarget);
-    this.lanterns.update(simDt, this.time, this.zone);
+    if (classic || this.lanternsLeaving || st === 'REVEAL_RISE') this.lanterns.update(simDt, this.time, this.zone);
+    if (this.lanternsLeaving && !classic && !this.lanterns.anyVisible) {
+      this.lanternsLeaving = false;
+      this.lanterns.group.visible = false;
+    }
+    this.arch.update(dt, this.time, this.world.islandTopY() - ISLAND_TOP, this.paradeEntered ? this.goat.pos : null);
+    this.zodiacs.update(simDt, this.time, this.camera, this.goat.pos, this.groundFn, st === 'CLIMAX_FINALE' && this.climaxKind === 'parade' ? store.stateTime : 0);
     this.koi.update(simDt, this.time, climaxView);
     this.skyLanterns.update(dt, this.time);
     this.slashes.update(dt);
@@ -1340,7 +1606,7 @@ class App {
     });
 
     // charge feedback: spiral droplets + dotted trajectory preview
-    if (this.goat.charging && st === 'PLAYING') {
+    if (this.goat.charging && st === 'PLAYING' && classic) {
       const aim = this.pointer.keyboard ? tmpV.set(this.goat.pos.x, this.goat.pos.y + 8, GOAT_Z) : this.aim;
       const n = this.goat.previewTrajectory(aim, Math.max(this.goat.charge, 0.15), this.trajBuf, 28);
       this.particles.setTrajectory(this.trajBuf, n, this.goat.charge, this.time);
@@ -1390,6 +1656,9 @@ class App {
     this.trail.dispose();
     this.slashes.dispose();
     this.atmosphere.dispose();
+    this.zodiacs.dispose();
+    this.arch.dispose();
+    this.parade.dispose();
     this.world.dispose();
     this.envTex.dispose();
     this.bloom?.dispose();
@@ -1433,8 +1702,8 @@ async function boot(): Promise<void> {
   await app.warmUp();
   app.start();
   app.revealIntro();
-  // Dev-only handle for automated visual checks; stripped from production builds.
-  if (import.meta.env.DEV) (window as unknown as { __thienha?: App }).__thienha = app;
+  // Dev-only test hooks (window.__thienha): a separate chunk that production builds never include.
+  if (import.meta.env.DEV) void import('./dev/devHooks').then((m) => m.installDevHooks(app));
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) app.dispose();
   });

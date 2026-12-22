@@ -1,34 +1,11 @@
-:root {
-  --sky: #091326;
-  --teal: #0f3a4a;
-  --vermilion: #c8282b;
-  --obsidian: #161215;
-  --gold: #f6c85f;
-  --gold-deep: #c9952f;
-  --ivory: #ede8dc;
-  --cobalt: #1f4e8c;
-  --celestial: #b7f0ff;
-  --accent: #f6c85f;
-  --glass: rgba(22, 18, 21, 0.58);
-  --glass-strong: rgba(22, 18, 21, 0.86);
-  --line: rgba(246, 200, 95, 0.42);
-  --font-body: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Playfair Display', 'Times New Roman', Georgia, serif;
-  --safe-t: env(safe-area-inset-top, 0px);
-  --safe-b: env(safe-area-inset-bottom, 0px);
-  --safe-l: env(safe-area-inset-left, 0px);
-  --safe-r: env(safe-area-inset-right, 0px);
-}
 :root[data-theme='dao'] {
   --accent: #ff9ebb;
 }
-
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
-
 html,
 body {
   margin: 0;
@@ -41,12 +18,10 @@ body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
-
 #app {
   position: fixed;
   inset: 0;
 }
-
 #scene {
   position: absolute;
   inset: 0;
@@ -59,11 +34,9 @@ body {
   -webkit-touch-callout: none;
   outline: none;
 }
-
 [hidden] {
   display: none !important;
 }
-
 button {
   font: inherit;
   color: inherit;
@@ -71,7 +44,6 @@ button {
 }
 
 /* ───────────── HUD shell ───────────── */
-
 .hud {
   position: absolute;
   inset: 0;
@@ -87,7 +59,6 @@ button {
 .hud .wish .pin {
   pointer-events: auto;
 }
-
 .topbar {
   position: absolute;
   top: calc(14px + var(--safe-t));
@@ -98,7 +69,6 @@ button {
   gap: 10px;
   animation: fadeDown 0.7s ease both;
 }
-
 .chip {
   display: inline-flex;
   align-items: center;
@@ -132,7 +102,6 @@ button {
 .chip-value.bump {
   animation: bump 0.35s ease;
 }
-
 .drops {
   margin: 0 auto;
 }
@@ -154,13 +123,11 @@ button {
   filter: drop-shadow(0 0 6px rgba(183, 240, 255, 0.9));
   transform: translateY(-1px) scale(1.08);
 }
-
 .controls {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-
 .icon-btn {
   width: 40px;
   height: 40px;
@@ -190,66 +157,15 @@ button {
   border-color: rgba(255, 240, 200, 0.6);
 }
 
-/* ───────────── hint ───────────── */
-
-.hint {
-  position: absolute;
-  left: 50%;
-  bottom: calc(26px + var(--safe-b));
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: var(--glass);
-  border: 1px solid rgba(183, 240, 255, 0.35);
-  font-size: 14px;
-  color: #e9fbff;
-  white-space: nowrap;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  animation: hintPulse 2.4s ease-in-out infinite;
-}
-.hint-icon svg {
-  width: 20px;
-  height: 20px;
-  color: var(--celestial);
-  display: block;
-}
-
 /* ───────────── wish toast ───────────── */
-
-.wish-wrap {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(22px + var(--safe-b));
-  display: flex;
-  justify-content: center;
-  padding: 0 14px;
-}
 .wish {
-  width: min(440px, 100%);
   padding: 14px 18px 12px;
   border-radius: 18px;
-  background: linear-gradient(160deg, rgba(42, 14, 18, 0.9), rgba(22, 18, 21, 0.9));
-  border: 1px solid var(--line);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 230, 170, 0.08);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   opacity: 0;
   transform: translateY(16px) scale(0.98);
   transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2);
-}
-.wish.show {
-  opacity: 1;
-  transform: none;
-}
-.wish.celestial {
-  background: linear-gradient(160deg, rgba(10, 48, 66, 0.92), rgba(9, 19, 38, 0.92));
-  border-color: rgba(183, 240, 255, 0.55);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), 0 0 28px rgba(183, 240, 255, 0.18);
 }
 .wish-head {
   display: flex;
@@ -315,7 +231,6 @@ button {
 }
 
 /* ───────────── mini toast ───────────── */
-
 .toast {
   position: absolute;
   top: calc(76px + var(--safe-t));
@@ -336,7 +251,6 @@ button {
 }
 
 /* ───────────── intro ───────────── */
-
 .intro {
   position: absolute;
   inset: 0;
@@ -387,7 +301,6 @@ button {
   color: rgba(237, 232, 220, 0.78);
   animation: fadeUp 1.2s 0.4s ease both;
 }
-
 .cta {
   position: relative;
   border: 1px solid rgba(255, 228, 160, 0.8);
@@ -425,7 +338,6 @@ button {
 .cta.small::after {
   display: none;
 }
-
 .ghost {
   border: 1px solid var(--line);
   background: var(--glass);
@@ -440,7 +352,6 @@ button {
 .ghost:hover {
   background: rgba(40, 30, 32, 0.8);
 }
-
 .gift-banner {
   pointer-events: auto;
   margin-bottom: auto;
@@ -473,14 +384,7 @@ button {
   font-weight: 700;
   color: #fff1cc;
 }
-.gift-wish {
-  margin: 6px 0;
-  font-family: var(--font-display);
-  font-style: italic;
-  font-size: 17px;
-  line-height: 1.55;
-  color: rgba(243, 235, 221, 0.95);
-}
+
 .gift-to {
   margin: 0;
   font-size: 13px;
@@ -488,7 +392,6 @@ button {
 }
 
 /* ───────────── climax ───────────── */
-
 .climax-actions {
   position: absolute;
   left: 0;
@@ -524,7 +427,6 @@ button {
 }
 
 /* ───────────── share modal ───────────── */
-
 .modal-backdrop {
   position: absolute;
   inset: 0;
@@ -663,7 +565,6 @@ button {
 }
 
 /* ───────────── context lost ───────────── */
-
 .context-lost {
   position: absolute;
   inset: 0;
@@ -676,7 +577,6 @@ button {
 }
 
 /* ───────────── motion ───────────── */
-
 @keyframes fadeUp {
   from {
     opacity: 0;
@@ -687,6 +587,7 @@ button {
     transform: none;
   }
 }
+
 @keyframes fadeDown {
   from {
     opacity: 0;
@@ -697,23 +598,27 @@ button {
     transform: none;
   }
 }
+
 @keyframes fade {
   from {
     opacity: 0;
   }
 }
+
 @keyframes pop {
   from {
     opacity: 0;
     transform: scale(0.95) translateY(10px);
   }
 }
+
 @keyframes bump {
   40% {
     transform: scale(1.25);
     color: var(--gold);
   }
 }
+
 @keyframes ring {
   0% {
     opacity: 0.8;
@@ -724,6 +629,7 @@ button {
     transform: scale(1.18);
   }
 }
+
 @keyframes hintPulse {
   50% {
     box-shadow: 0 0 22px rgba(183, 240, 255, 0.25);
@@ -731,44 +637,6 @@ button {
 }
 
 /* ───────────── responsive ───────────── */
-
-@media (max-width: 720px) {
-  .topbar {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .drops {
-    order: 3;
-    margin: 0 auto;
-  }
-  .controls {
-    margin-left: auto;
-  }
-  .chip {
-    padding: 7px 12px;
-  }
-  .drops .chip-label {
-    display: none;
-  }
-  .icon-btn {
-    width: 38px;
-    height: 38px;
-  }
-  .hint {
-    font-size: 12.5px;
-    padding: 9px 14px;
-  }
-  .row.two {
-    grid-template-columns: 1fr;
-  }
-  .modal {
-    padding: 20px 18px 16px;
-  }
-  .toast {
-    top: calc(110px + var(--safe-t));
-  }
-}
-
 @media (max-height: 520px) and (orientation: landscape) {
   .intro {
     padding-bottom: 18px;
@@ -792,12 +660,6 @@ button {
 }
 
 /* ═════════════════════════ living-world upgrade ═════════════════════════ */
-
-:root {
-  --lacquer-glass: rgba(15, 16, 26, 0.86);
-  --hairline: rgba(246, 200, 95, 0.55);
-  --dock-h: 52px;
-}
 
 /* top bar extras */
 .combo-badge {
@@ -895,11 +757,29 @@ button {
 
 /* hint sits above the dock, centred */
 .hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid rgba(183, 240, 255, 0.35);
+  font-size: 14px;
+  color: #e9fbff;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: hintPulse 2.4s ease-in-out infinite;
   bottom: calc(26px + var(--safe-b));
 }
 
 /* wish card: bottom-right on desktop, sharp lacquer glass, never over the island */
 .wish-wrap {
+  position: absolute;
+  display: flex;
   left: auto;
   right: calc(16px + var(--safe-r));
   bottom: calc(16px + var(--safe-b));
@@ -918,6 +798,7 @@ button {
   border-color: rgba(183, 240, 255, 0.6);
 }
 .wish.show {
+  transform: none;
   opacity: 1;
 }
 
@@ -1121,79 +1002,6 @@ button {
 :root[data-mood='dawn'] .dock {
   background: rgba(40, 26, 32, 0.72);
 }
-
-@media (max-width: 720px) {
-  .dock {
-    left: calc(10px + var(--safe-l));
-    right: calc(10px + var(--safe-r));
-    bottom: calc(10px + var(--safe-b));
-    justify-content: space-between;
-  }
-  .dock-btn {
-    flex: 1;
-    justify-content: center;
-    flex-direction: column;
-    gap: 1px;
-    height: 46px;
-    padding: 0 4px;
-    font-size: 10.5px;
-  }
-  .dock-btn.compact {
-    flex: 0.7;
-    padding: 0 4px;
-  }
-  .hint {
-    bottom: calc(10px + var(--dock-h) + 16px + var(--safe-b));
-    white-space: normal;
-    width: calc(100vw - 28px);
-    justify-content: center;
-    text-align: center;
-  }
-  .wish-wrap {
-    left: calc(10px + var(--safe-l));
-    right: calc(10px + var(--safe-r));
-    width: auto;
-    bottom: calc(10px + var(--dock-h) + 12px + var(--safe-b));
-  }
-  .wish {
-    padding: 10px 14px 9px;
-    border-radius: 16px;
-  }
-  .wish-title {
-    font-size: 17px;
-  }
-  .wish-text {
-    font-size: 13.5px;
-  }
-  .pin {
-    margin-top: 5px;
-  }
-  .popover {
-    left: calc(10px + var(--safe-l));
-    right: calc(10px + var(--safe-r));
-    width: auto;
-    bottom: calc(10px + var(--dock-h) + 14px + var(--safe-b));
-  }
-  .climax-actions {
-    bottom: calc(10px + var(--dock-h) + 16px + var(--safe-b));
-  }
-  .vault-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .drops .tier {
-    font-size: 10.5px;
-  }
-  .combo-callout {
-    font-size: 21px;
-  }
-  .toast {
-    top: calc(124px + var(--safe-t));
-  }
-  .lantern-tip {
-    max-width: calc(100vw - 24px);
-  }
-}
-
 @media (min-width: 721px) and (max-width: 1100px) {
   .hint {
     left: auto;
@@ -1205,32 +1013,6 @@ button {
 /* ═════════════════════════ WOW update ═════════════════════════ */
 
 /* mobile top bar: a fixed two-row grid (score | controls, then drops) — never wraps to three rows */
-@media (max-width: 720px) {
-  .topbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 8px;
-  }
-  .topbar .score {
-    justify-self: start;
-    max-width: 100%;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .topbar .controls {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .topbar .drops {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: center;
-    margin: 0;
-  }
-  .cd-chip {
-    display: none !important;
-  }
-}
 
 /* friend-challenge target next to the score */
 .goal {
@@ -1309,6 +1091,7 @@ button {
     opacity: 0;
   }
 }
+
 @keyframes tapPulse {
   0% {
     transform: scale(0.4);
@@ -1412,7 +1195,6 @@ button {
 .intro-cd:empty {
   display: none;
 }
-
 .combo-callout.lixi {
   color: #ffe1a8;
   font-size: 22px;
@@ -1441,6 +1223,7 @@ button {
     opacity: 0;
   }
 }
+
 .envelope {
   position: relative;
   width: min(320px, 82vw);
@@ -1459,11 +1242,13 @@ button {
     opacity: 0;
   }
 }
+
 @keyframes envWobble {
   50% {
     transform: rotate(-2deg) scale(1.02);
   }
 }
+
 .env-back,
 .env-front {
   position: absolute;
@@ -1713,7 +1498,726 @@ button {
   margin: 0;
 }
 
+/* ═════════════════════════ Quần Đảo Rước Xuân ═════════════════════════ */
+:root {
+  --sky: #091326;
+  --teal: #0f3a4a;
+  --vermilion: #c8282b;
+  --obsidian: #161215;
+  --gold: #f6c85f;
+  --gold-deep: #c9952f;
+  --ivory: #ede8dc;
+  --cobalt: #1f4e8c;
+  --celestial: #b7f0ff;
+  --accent: #f6c85f;
+  --glass: rgba(22, 18, 21, 0.58);
+  --glass-strong: rgba(22, 18, 21, 0.86);
+  --line: rgba(246, 200, 95, 0.42);
+  --font-body: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Playfair Display', 'Times New Roman', Georgia, serif;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --lacquer-glass: rgba(15, 16, 26, 0.86);
+  --hairline: rgba(246, 200, 95, 0.55);
+  --dock-h: 52px;
+  --seg-h: 36px;
+}
+
+/* parade counter (top-centre in Rước Xuân) */
+.chip.parade {
+  margin: 0 auto;
+  gap: 8px;
+}
+.pd-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(246, 200, 95, 0.9);
+}
+.pd-count {
+  font: 700 17px var(--font-display);
+  color: #fff6dc;
+  font-variant-numeric: tabular-nums;
+}
+.pd-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.pd-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(246, 200, 95, 0.55);
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.pd-dots i.on {
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(246, 200, 95, 0.9);
+}
+
+/* buff chips next to the score */
+.buff-chips {
+  display: inline-flex;
+  gap: 4px;
+}
+.buff-chips:empty {
+  display: none;
+}
+.buff {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 700 11px/1.4 var(--font-body);
+  color: #08303e;
+  background: linear-gradient(180deg, #d9fff1, #5ce1b8);
+  white-space: nowrap;
+}
+
+/* La Bàn 12 Cung */
+.radar-label {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: rgba(246, 200, 95, 0.75);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+/* mode switch: its own pill right above the dock */
+.mode-seg {
+  position: absolute;
+  left: calc(14px + var(--safe-l));
+  bottom: calc(14px + var(--dock-h) + 10px + var(--safe-b));
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--lacquer-glass);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+  animation: fadeUp 0.7s ease both;
+}
+.mode-seg button {
+  height: calc(var(--seg-h) - 6px);
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(237, 232, 220, 0.8);
+  white-space: nowrap;
+}
+.mode-seg button.on {
+  background: linear-gradient(180deg, #e2453a, var(--vermilion));
+  color: #fff4dc;
+  box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.45);
+}
+
+/* "Gặp [Tên]" / "Khai Hội" prompt */
+.cta.meet {
+  position: absolute;
+  left: 50%;
+  bottom: calc(84px + var(--safe-b));
+  transform: translateX(-50%);
+  animation: meetIn 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  white-space: nowrap;
+}
+.cta.meet.festive {
+  background: radial-gradient(120% 140% at 50% 0%, #ffe08a 0%, var(--gold) 45%, #b9832a 100%);
+  color: #3a1a08;
+  box-shadow: 0 10px 34px rgba(246, 200, 95, 0.5), inset 0 1px 0 rgba(255, 250, 220, 0.6);
+}
+.cta.meet:active {
+  transform: translateX(-50%) scale(0.97);
+}
+@keyframes meetIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.9);
+  }
+}
+
+/* translucent thumbstick (hidden until a drag starts) */
+.stick {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  margin: -56px 0 0 -56px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(246, 200, 95, 0.45);
+  background: radial-gradient(circle, rgba(246, 200, 95, 0.1), rgba(9, 19, 38, 0.25));
+  pointer-events: none;
+}
+.stick i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff0b8, var(--gold) 60%, #b9832a);
+  box-shadow: 0 0 16px rgba(246, 200, 95, 0.6);
+  transform: translate(-50%, -50%);
+}
+
+/* encounter bar: the mini-games play in 3D, the chrome is one slim strip above the dock */
+.enc {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  bottom: calc(14px + var(--dock-h) + var(--seg-h) + 22px + var(--safe-b));
+  width: min(460px, calc(100vw - 24px));
+  pointer-events: auto;
+  animation: fadeUp 0.3s ease both;
+}
+.enc.leaving {
+  animation: fadeOut 0.45s ease forwards;
+}
+.enc-bar {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px 9px;
+  border-radius: 18px;
+  background: var(--lacquer-glass);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.4);
+}
+.enc-head {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.enc-kicker {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.enc-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 700 16px var(--font-display);
+  color: var(--gold);
+}
+.enc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.enc-beats {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+}
+.enc-beats i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(246, 200, 95, 0.6);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.enc-beats i.on {
+  background: var(--gold);
+}
+.enc-beats i.perfect {
+  background: #fff3c4;
+  box-shadow: 0 0 10px #fff3c4;
+}
+.duel-bar {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 200, 95, 0.5);
+  background: rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+.duel-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #ffa94d, var(--gold), #fff3c4);
+  box-shadow: 0 0 12px rgba(246, 200, 95, 0.8);
+}
+.duel-pulse {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.duel-pulse.go {
+  animation: drumPulse 0.42s ease-out;
+}
+@keyframes drumPulse {
+  from {
+    box-shadow: inset 0 0 0 2px rgba(255, 243, 196, 0.95), 0 0 14px rgba(246, 200, 95, 0.8);
+  }
+}
+
+.enc-go {
+  flex: none;
+  min-width: 96px;
+  touch-action: manipulation;
+  animation: pushPulse 0.9s ease-in-out infinite;
+}
+@keyframes pushPulse {
+  50% {
+    box-shadow: 0 0 0 6px rgba(246, 200, 95, 0.25), 0 10px 34px rgba(200, 40, 43, 0.45);
+  }
+}
+
+.enc-feedback {
+  min-height: 1.3em;
+  margin: 0;
+  font: italic 600 14px var(--font-display);
+  color: #fff3d0;
+}
+
+/* while a mini-game runs the bar owns the bottom: hide the prompt and hint underneath */
+.hud:has(.enc:not([hidden])) .cta.meet,
+.hud:has(.enc:not([hidden])) .hint {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Tủ Lộc tabs + 12 Con Giáp cards */
+.vault-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+.vtab {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 200, 95, 0.3);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(237, 232, 220, 0.8);
+}
+.vtab b {
+  color: var(--celestial);
+  margin-left: 4px;
+}
+.vtab.on {
+  background: linear-gradient(180deg, rgba(246, 200, 95, 0.95), rgba(201, 149, 47, 0.95));
+  color: #2a1606;
+  border-color: transparent;
+}
+.vtab.on b {
+  color: #2a1606;
+}
+.badge12 {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(200, 40, 43, 0.85);
+  color: #fff3d0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.zodiac-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.zcard {
+  display: flex;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px dashed rgba(246, 200, 95, 0.22);
+  background: rgba(255, 255, 255, 0.025);
+}
+.zcard.on {
+  border-style: solid;
+  border-color: rgba(246, 200, 95, 0.45);
+  background: linear-gradient(160deg, rgba(60, 14, 18, 0.55), rgba(22, 18, 21, 0.55));
+}
+.zcard canvas {
+  width: 64px;
+  height: 64px;
+  flex: none;
+}
+.zc-body {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+.zc-body h4 {
+  margin: 0;
+  font: 700 14px var(--font-display);
+  color: #fff1cc;
+}
+.zc-tag {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.zc-wish,
+.zc-buff {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(237, 232, 220, 0.75);
+}
+.zc-buff {
+  color: rgba(183, 240, 255, 0.85);
+}
+.zc-body .pin {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+/* the cinematic finale also hides the parade chrome */
+.hud.cinematic .radar-wrap,
+.hud.cinematic .mode-seg,
+.hud.cinematic .cta.meet {
+  animation: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* finale buttons own the bottom of the screen */
+.hud.climax-open .dock,
+.hud.climax-open .mode-seg,
+.hud.climax-open .cta.meet,
+.hud.climax-open .hint {
+  animation: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ═════════════════════════ HUD polish (mobile ≥ 70 % clear view) ═════════════════════════ */
+
+/* buff badges live beside the score (desktop) — no longer inside the clipped score chip */
+.topbar .buff-chips {
+  align-self: center;
+}
+.buff .bf-short {
+  display: none;
+}
+
+/* La Bàn 12 Cung: tap to collapse / expand (remembered) */
+.radar-wrap {
+  position: absolute;
+  left: calc(14px + var(--safe-l));
+  top: calc(66px + var(--safe-t));
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  animation: fadeDown 0.7s ease both;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.radar {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transition: width 0.25s ease, height 0.25s ease;
+}
+.radar-wrap.mini .radar {
+  width: 44px;
+  height: 44px;
+}
+.radar-wrap.mini .radar-label {
+  display: none;
+}
+.radar-wrap:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
+
+/* ───────────── share modal: live PNG card preview ───────────── */
+.modal.share {
+  width: min(880px, 100%);
+}
+.share-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.share-preview {
+  margin: 0;
+  position: sticky;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.share-preview canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border-radius: 14px;
+  background: #161215;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(246, 200, 95, 0.35);
+  transition: opacity 0.25s, filter 0.25s;
+}
+.share-preview.busy canvas {
+  opacity: 0.72;
+  filter: saturate(0.8);
+}
+.share-preview figcaption {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(246, 200, 95, 0.8);
+}
+@media (max-width: 760px) {
+  .share-layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .share-preview {
+    position: static;
+  }
+  .share-preview canvas {
+    width: auto;
+    height: min(34vh, 280px);
+  }
+}
+
+/* ───────────── Tủ Lộc: Đèn Ước ───────────── */
+.lantern-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ll-item {
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(246, 200, 95, 0.28);
+  background: rgba(255, 255, 255, 0.03);
+}
+.ll-item.gift {
+  border-color: rgba(246, 200, 95, 0.7);
+  background: linear-gradient(160deg, rgba(246, 200, 95, 0.16), rgba(60, 14, 18, 0.5));
+}
+.ll-head {
+  margin: 0 0 4px;
+  font: 700 11.5px var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.ll-title {
+  margin: 0 0 2px;
+  font: 700 15px var(--font-display);
+  color: #fff1cc;
+}
+.ll-text {
+  margin: 0;
+  font: italic 500 15px/1.45 var(--font-display);
+  color: #f3ebdd;
+  overflow-wrap: anywhere;
+}
+.ll-meta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: rgba(237, 232, 220, 0.55);
+}
+.lantern-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px 0 6px;
+  color: rgba(237, 232, 220, 0.7);
+}
+.lantern-empty p {
+  margin: 0;
+}
+
+/* ───────────── Phase C: audio toggles, compact buffs, wardrobe, Xin Chữ in the card flow ───────────── */
+.buff.more,
+.buff.sum {
+  background: linear-gradient(180deg, #fff3c4, var(--gold));
+  color: #3a1a08;
+}
+.buff.sum {
+  display: none;
+}
+.chu-add {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chu-add svg {
+  width: 16px;
+  height: 16px;
+}
+.chu-attached:not([hidden]) + .chu-add {
+  display: none;
+}
+.modal-backdrop[data-chu] {
+  z-index: 3;
+}
+.wallet {
+  color: var(--gold);
+  white-space: nowrap;
+}
+.wardrobe {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.acc {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px dashed rgba(246, 200, 95, 0.28);
+  background: rgba(255, 255, 255, 0.025);
+}
+.acc.owned {
+  border-style: solid;
+  border-color: rgba(246, 200, 95, 0.45);
+}
+.acc.on {
+  background: linear-gradient(160deg, rgba(246, 200, 95, 0.18), rgba(60, 14, 18, 0.5));
+}
+.acc-swatch {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255, 240, 200, 0.4), 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.acc-body {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.acc-body h4 {
+  margin: 0;
+  font: 700 14px var(--font-display);
+  color: #fff1cc;
+}
+.acc-body p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(237, 232, 220, 0.72);
+}
+.acc-body button {
+  justify-self: start;
+  margin-top: 2px;
+}
+.acc-body button:disabled {
+  opacity: 0.5;
+}
 @media (max-width: 720px) {
+  .drops {
+    order: 3;
+    margin: 0 auto;
+  }
+  .controls {
+    margin-left: auto;
+  }
+  .chip {
+    padding: 7px 12px;
+  }
+  .drops .chip-label {
+    display: none;
+  }
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .row.two {
+    grid-template-columns: 1fr;
+  }
+  .modal {
+    padding: 20px 18px 16px;
+  }
+  .hint {
+    font-size: 12.5px;
+    padding: 9px 14px;
+    bottom: calc(10px + var(--dock-h) + 16px + var(--safe-b));
+    white-space: normal;
+    width: calc(100vw - 28px);
+    justify-content: center;
+    text-align: center;
+  }
+  .wish-wrap {
+    left: calc(10px + var(--safe-l));
+    right: calc(10px + var(--safe-r));
+    width: auto;
+    bottom: calc(10px + var(--dock-h) + 12px + var(--safe-b));
+  }
+  .wish {
+    padding: 10px 14px 9px;
+    border-radius: 16px;
+  }
+  .wish-title {
+    font-size: 17px;
+  }
+  .wish-text {
+    font-size: 13.5px;
+  }
+  .pin {
+    margin-top: 5px;
+  }
+  .popover {
+    left: calc(10px + var(--safe-l));
+    right: calc(10px + var(--safe-r));
+    width: auto;
+    bottom: calc(10px + var(--dock-h) + 14px + var(--safe-b));
+  }
+  .climax-actions {
+    bottom: calc(10px + var(--dock-h) + 16px + var(--safe-b));
+  }
+  .drops .tier {
+    font-size: 10.5px;
+  }
+  .combo-callout {
+    font-size: 21px;
+  }
+  .toast {
+    top: calc(124px + var(--safe-t));
+  }
+  .lantern-tip {
+    max-width: calc(100vw - 24px);
+  }
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  .topbar .drops {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+    margin: 0;
+  }
+  .cd-chip {
+    display: none !important;
+  }
   .vault-grid {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -1733,6 +2237,147 @@ button {
     text-align: center;
   }
   .dock-btn.compact {
+    padding: 0 4px;
     flex: 0.8;
+  }
+  .mode-seg button {
+    padding: 0 12px;
+    font-size: 12px;
+  }
+  .cta.meet {
+    bottom: calc(10px + var(--dock-h) + var(--seg-h) + 22px + var(--safe-b));
+  }
+  .hud[data-mode] .hint {
+    bottom: calc(10px + var(--dock-h) + var(--seg-h) + 22px + var(--safe-b));
+  }
+  .hud[data-mode] .wish-wrap {
+    bottom: calc(10px + var(--dock-h) + var(--seg-h) + 18px + var(--safe-b));
+  }
+  .hud[data-mode] .climax-actions {
+    bottom: calc(10px + var(--dock-h) + var(--seg-h) + 22px + var(--safe-b));
+  }
+  .pd-label {
+    display: none;
+  }
+  .zodiac-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .enc-title {
+    font-size: 18px;
+  }
+  /* the "Gặp" prompt keeps its thumb spot; the wish card steps above it */
+  .hud.meet-on .wish-wrap {
+    bottom: calc(10px + var(--dock-h) + var(--seg-h) + 76px + var(--safe-b));
+  }
+  /* finale: dock is hidden, so the actions sit low and compact, leaving Dê Ngọc and the arc visible */
+  .hud.climax-open .climax-actions {
+    bottom: calc(12px + var(--safe-b));
+    gap: 8px;
+  }
+  .hud.climax-open .climax-buttons {
+    gap: 6px;
+  }
+  .hud.climax-open .climax-buttons .cta.small,
+  .hud.climax-open .climax-buttons .ghost {
+    padding: 9px 14px;
+    font-size: 13px;
+  }
+  .hud.climax-open .climax-line {
+    font-size: 15px;
+  }
+  :root {
+    --dock-h: 50px;
+    --seg-h: 32px;
+  }
+  /* parade counter takes the drops chip's slot on row 2 */
+  .topbar .parade {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+    margin: 0;
+  }
+  /* buffs become tiny badges at the left of row 2, beside the centred parade chip */
+  .topbar .buff-chips {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    gap: 3px;
+  }
+  .buff {
+    padding: 2px 6px;
+    font-size: 10.5px;
+  }
+  .buff .bf-full {
+    display: none;
+  }
+  .buff .bf-short {
+    display: inline;
+  }
+  .topbar .score {
+    justify-self: start;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    gap: 6px;
+    padding: 7px 11px;
+  }
+  /* slimmer bottom stack: dock 50 px + mode pill 32 px */
+  .dock {
+    left: calc(10px + var(--safe-l));
+    right: calc(10px + var(--safe-r));
+    justify-content: space-between;
+    bottom: calc(8px + var(--safe-b));
+    padding: 3px;
+  }
+  .dock-btn {
+    flex: 1;
+    justify-content: center;
+    flex-direction: column;
+    gap: 1px;
+    padding: 0 4px;
+    font-size: 10.5px;
+    height: 42px;
+  }
+  .mode-seg {
+    left: calc(10px + var(--safe-l));
+    bottom: calc(8px + var(--dock-h) + 6px + var(--safe-b));
+  }
+  .radar-wrap {
+    left: calc(10px + var(--safe-l));
+    top: calc(104px + var(--safe-t));
+  }
+  .radar {
+    width: 64px;
+    height: 64px;
+  }
+  .radar-wrap.mini .radar {
+    width: 40px;
+    height: 40px;
+  }
+  .vault-tabs {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .vtab {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .buff:not(.sum) {
+    display: none;
+  }
+  .buff.sum {
+    display: inline;
+  }
+  .wardrobe {
+    grid-template-columns: 1fr;
+  }
+  .enc {
+    bottom: calc(8px + var(--dock-h) + var(--seg-h) + 14px + var(--safe-b));
+  }
+  .topbar .controls {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 6px;
   }
 }

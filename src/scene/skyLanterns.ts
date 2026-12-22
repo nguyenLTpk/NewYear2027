@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAKE_Y } from '../core/config';
+import { ISLAND_TOP, LAKE_Y } from '../core/config';
 import { clamp, easeOutCubic, mulberry32 } from '../core/math';
 import type { WishLantern } from '../core/state';
 import { makeGlowTexture, makePaperLanternTexture } from '../core/textures';
@@ -21,8 +21,14 @@ interface UserLantern {
   from: THREE.Vector3;
   to: THREE.Vector3;
   age: number;
+  /** Seconds the current flight (launch or re-layout glide) takes. */
+  dur: number;
   gift: boolean;
+  /** Stable 0..11 slot used by the 360° Rước Xuân layout. */
+  slot: number;
 }
+
+export type LanternLayout = 'classic' | 'parade';
 
 /** Sky-lantern silhouette: wider at the top, open mouth below (paper kongming style). */
 function skyLanternGeometry(): THREE.LatheGeometry {
@@ -52,6 +58,7 @@ export class SkyLanterns {
   private flameMat: THREE.SpriteMaterial;
   private giftHaloMat: THREE.SpriteMaterial;
   private disposables: Array<{ dispose(): void }> = [];
+  private layout: LanternLayout = 'classic';
 
   constructor(pointScale: { value: number }) {
     const geo = skyLanternGeometry();
@@ -135,10 +142,41 @@ export class SkyLanterns {
     this.surgeTarget = k;
   }
 
-  private restingPlace(seed: number, out: THREE.Vector3): THREE.Vector3 {
+  /**
+   * Húc Đèn: the sky behind the play zone (the camera only looks towards -z).
+   * Rước Xuân: a 360° ring over the open lake between the islets (diagonals, three radii), low enough
+   * to sit inside the follow-cam's view whichever way it turns.
+   */
+  private restingPlace(seed: number, slot: number, out: THREE.Vector3): THREE.Vector3 {
     const r = mulberry32(seed);
-    const side = r() < 0.5 ? -1 : 1;
-    return out.set(side * (2.2 + r() * 4.6), 7.2 + r() * 3.6, -5 - r() * 7); // visible sky behind the play zone
+    if (this.layout === 'classic') {
+      const side = r() < 0.5 ? -1 : 1;
+      return out.set(side * (2.2 + r() * 4.6), 7.2 + r() * 3.6, -5 - r() * 7);
+    }
+    const ring = Math.floor(slot / 4) % 3;
+    const quadrant = slot % 4;
+    const a = Math.PI / 4 + quadrant * (Math.PI / 2) + (ring - 1) * 0.36 + (r() - 0.5) * 0.3;
+    const rad = [5.6, 8.4, 11.2][ring] + (r() - 0.5) * 0.8;
+    const y = ISLAND_TOP + [3.4, 4.1, 4.9][ring] + r() * 0.6;
+    return out.set(Math.cos(a) * rad, y, Math.sin(a) * rad);
+  }
+
+  private freeSlot(): number {
+    for (let i = 0; i < 12; i++) if (!this.users.some((u) => !u.gift && u.slot === i)) return i;
+    return 0;
+  }
+
+  /** Re-homes every wish lantern for the mode's camera (a smooth 3.5 s glide). */
+  setLayout(layout: LanternLayout): void {
+    if (layout === this.layout) return;
+    this.layout = layout;
+    for (const u of this.users) {
+      if (u.gift) continue;
+      u.from.copy(u.group.position);
+      this.restingPlace(u.data.seed, u.slot, u.to);
+      u.age = 0;
+      u.dur = 3.5;
+    }
   }
 
   /**
@@ -164,11 +202,12 @@ export class SkyLanterns {
       halo.scale.setScalar(3.2);
       group.add(halo);
     }
-    const to = gift ? new THREE.Vector3(1.8, 9.6, -3.5) : this.restingPlace(data.seed, new THREE.Vector3());
+    const slot = gift ? -1 : this.freeSlot();
+    const to = gift ? new THREE.Vector3(1.8, 9.6, -3.5) : this.restingPlace(data.seed, slot, new THREE.Vector3());
     const start = from ? from.clone() : to.clone();
     group.position.copy(start);
     this.group.add(group);
-    this.users.push({ data, group, from: start, to, age: from ? 0 : 99, gift });
+    this.users.push({ data, group, from: start, to, age: from ? 0 : 99, dur: gift ? 6 : 9, gift, slot });
   }
 
   /** Closest user lantern within `radius` of the ray, for tooltips. */
@@ -216,7 +255,7 @@ export class SkyLanterns {
     // user wish lanterns: lazy ascent, then a gentle hover
     for (const u of this.users) {
       u.age += dt;
-      const k = easeOutCubic(clamp(u.age / (u.gift ? 6 : 9), 0, 1));
+      const k = easeOutCubic(clamp(u.age / u.dur, 0, 1));
       u.group.position.lerpVectors(u.from, u.to, k);
       u.group.position.x += Math.sin(time * 0.5 + u.data.seed) * 0.25 * k + Math.sin(u.age * 1.4) * 0.15 * (1 - k);
       u.group.position.y += Math.sin(time * 0.7 + u.data.seed * 0.1) * 0.18 + this.surge * 0.6;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   CHARGE_TIME,
   GOAT_LAND_HALF_X,
@@ -11,7 +12,9 @@ import {
   PALETTE,
 } from '../core/config';
 import { clamp, damp, easeOutQuad, lerp } from '../core/math';
-import { makePorcelainTexture, makeShadowTexture } from '../core/textures';
+import { makeGlowTexture, makePorcelainTexture, makeShadowTexture } from '../core/textures';
+import type { AccessoryId } from '../data/accessories';
+import { NO_REFLECT_LAYER, makeFlameTexture } from './archipelago';
 import { lathe, taperedTube } from './geom';
 
 const tmpV = new THREE.Vector3();
@@ -19,6 +22,15 @@ const tmpV2 = new THREE.Vector3();
 const tmpLaunch = new THREE.Vector3();
 
 export type ReleaseResult = 'hop' | 'launch' | 'none';
+
+function mergeBeads(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const merged = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  return merged ?? new THREE.BufferGeometry();
+}
+
+/** Finale leap take-off speed (main.ts times the Đại Hội apex burst from it). */
+export const SUPER_LEAP_VY = 12.5;
 
 /** Sculpted ceramic goat ("Dê Ngọc") with a spring-driven bell and a slingshot controller. */
 export class Goat {
@@ -45,6 +57,18 @@ export class Goat {
   /** World x the player is steering toward while airborne (null = no input). */
   steerX: number | null = null;
   onLand: ((pos: THREE.Vector3, impact: number) => void) | null = null;
+  /**
+   * Rước Xuân free roam: the controller moves `pos.x/z` itself; the goat trots at `moveSpeed`,
+   * turns towards `heading` (radians, 0 = +z) and never snaps back to the classic gameplay plane.
+   */
+  roam = false;
+  moveSpeed = 0;
+  heading = 0;
+  /** Increments on every hoof strike while trotting (for petal puffs and step sounds). */
+  steps = 0;
+  private crest: THREE.Group;
+  private crestOn = 0;
+  private crestTarget = 0;
 
   readonly uniforms = {
     uCharge: { value: 0 },
@@ -70,6 +94,17 @@ export class Goat {
   private headPitch = 0;
   private walkPhase = 0;
   private disposables: Array<{ dispose(): void }> = [];
+  /** Tủ Phụ Kiện: lazily built accessory groups + the horn materials for "Sừng Vàng Ròng". */
+  private accessories = new Map<AccessoryId, THREE.Object3D>();
+  private collarFrame: THREE.Group | null = null;
+  private collarNeckR = 0.17;
+  private hornMeshes: THREE.Mesh[] = [];
+  private hornMatBase: THREE.Material | null = null;
+  private hornMatGold: THREE.MeshStandardMaterial | null = null;
+  /** Visual-only offset (Đấu Sừng lunges) added to the root position. */
+  readonly lunge = new THREE.Vector3();
+  /** Extra head pitch for headbutts (radians, decays in update). */
+  buttPitch = 0;
 
   constructor() {
     const porcelainTex = makePorcelainTexture();
@@ -90,7 +125,8 @@ export class Goat {
     const gold = new THREE.MeshStandardMaterial({ color: PALETTE.gold, metalness: 1, roughness: 0.22 });
     const eyeMat = new THREE.MeshPhysicalMaterial({ color: '#07070c', roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
     const catchMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(2.2) });
-    const collarMat = new THREE.MeshPhysicalMaterial({ color: '#9a1b22', roughness: 0.45, clearcoat: 0.6 });
+    // vermilion lacquer with a faint self-glow so the band never reads as a dark gap on the neck
+    const collarMat = new THREE.MeshPhysicalMaterial({ color: '#d42a2a', roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12, emissive: new THREE.Color('#5a0a08'), emissiveIntensity: 0.55 });
     const noseMat = new THREE.MeshStandardMaterial({ color: '#2a2230', roughness: 0.5 });
     const hornMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 });
     this.applyHornGlow(hornMat);
@@ -129,10 +165,18 @@ export class Goat {
     const neckCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.08, 0.3), new THREE.Vector3(0, 0.3, 0.45), new THREE.Vector3(0, 0.5, 0.56)]);
     add(this.bodyPivot, taperedTube(neckCurve, 16, 16, 0.2, 0.12), porcelainPlain);
 
-    // ── collar + bell
-    const collar = add(this.bodyPivot, new THREE.TorusGeometry(0.155, 0.024, 10, 36), collarMat);
-    collar.position.set(0, 0.26, 0.45);
-    collar.rotation.x = Math.PI / 2 - 0.85;
+    // ── collar + bell: a band hugging the neck, oriented along the neck's own tangent (the old torus
+    // crossed the neck at ~100° and left a dark slit), with fine gold piping on both edges
+    const COLLAR_T = 0.42;
+    const neckR = 0.2 + (0.12 - 0.2) * COLLAR_T;
+    const collarFrame = new THREE.Group();
+    collarFrame.position.copy(neckCurve.getPointAt(COLLAR_T));
+    collarFrame.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), neckCurve.getTangentAt(COLLAR_T));
+    this.bodyPivot.add(collarFrame);
+    this.collarFrame = collarFrame;
+    this.collarNeckR = neckR;
+    add(collarFrame, new THREE.TorusGeometry(neckR + 0.006, 0.026, 12, 40), collarMat).scale.z = 1.25;
+    for (const side of [-1, 1]) add(collarFrame, new THREE.TorusGeometry(neckR + 0.012, 0.0055, 6, 40), gold).position.z = side * 0.03;
     this.bellPivot.position.set(0, 0.17, 0.58);
     this.bodyPivot.add(this.bellPivot);
     add(this.bellPivot, new THREE.TorusGeometry(0.018, 0.006, 6, 12), gold).position.y = -0.01;
@@ -210,7 +254,8 @@ export class Goat {
         colors[i * 3 + 2] = c.b;
       }
       hornGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      add(pivot, hornGeo, hornMat);
+      this.hornMeshes.push(add(pivot, hornGeo, hornMat));
+      this.hornMatBase = hornMat;
     }
 
     // ── legs with gold hooves
@@ -239,6 +284,35 @@ export class Goat {
     this.disposables.push(this.shadow.geometry, this.shadow.material as THREE.Material);
 
     this.root.position.copy(this.pos);
+
+    // Ngọn Lửa Xuân 2027: a small floating flame crest above the horns (shown after meeting Ngọ)
+    this.crest = new THREE.Group();
+    this.crest.position.set(0, 0.62, -0.08);
+    const flameTex = makeFlameTexture();
+    const haloTex = makeGlowTexture();
+    const flameMat = new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    const haloMat = new THREE.SpriteMaterial({ map: haloTex, color: new THREE.Color('#ff9a40').multiplyScalar(0.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    const flame = new THREE.Sprite(flameMat);
+    flame.scale.set(0.3, 0.44, 1);
+    flame.position.y = 0.06;
+    const halo = new THREE.Sprite(haloMat);
+    halo.scale.setScalar(0.62);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.012, 6, 32), gold);
+    ring.rotation.x = Math.PI / 2;
+    this.crest.add(halo, flame, ring);
+    this.crest.scale.setScalar(0.001);
+    this.crest.visible = false;
+    this.headPivot.add(this.crest);
+    this.disposables.push(flameTex, haloTex, flameMat, haloMat, ring.geometry);
+  }
+
+  /** Equip / remove the Spring Flame Crest. */
+  setCrest(on: boolean): void {
+    this.crestTarget = on ? 1 : 0;
+  }
+
+  get hasCrest(): boolean {
+    return this.crestTarget > 0;
   }
 
   /* ── shader patches ── */
@@ -358,7 +432,7 @@ export class Goat {
     if (this.airborne) return false;
     this.charging = false;
     this.charge = 0;
-    this.vel.set(0, 12.5, 0);
+    this.vel.set(0, SUPER_LEAP_VY, 0);
     this.airborne = true;
     this.squashVel += 10;
     this.bellVX += 14;
@@ -388,20 +462,20 @@ export class Goat {
     if (this.airborne) {
       this.vel.y -= GRAVITY * dt;
       if (this.steerX !== null) this.vel.x += clamp((this.steerX - this.pos.x) * 1.5, -1, 1) * 7 * dt;
-      if (this.vel.y < 0) {
+      if (this.vel.y < 0 && !this.roam) {
         const targetX = clamp(this.pos.x, -GOAT_LAND_HALF_X, GOAT_LAND_HALF_X);
         const k = 1 - Math.exp(-3 * dt);
         this.vel.x += ((targetX - this.pos.x) * 2.6 - this.vel.x) * k;
       }
       this.pos.addScaledVector(this.vel, dt);
-      if (Math.abs(this.pos.x) > this.halfWidth) {
+      if (!this.roam && Math.abs(this.pos.x) > this.halfWidth) {
         this.pos.x = Math.sign(this.pos.x) * this.halfWidth;
         this.vel.x *= -0.4;
       }
       if (this.pos.y <= this.groundY && this.vel.y < 0) {
         const impact = -this.vel.y;
         this.pos.y = this.groundY;
-        this.pos.x = clamp(this.pos.x, -GOAT_LAND_HALF_X, GOAT_LAND_HALF_X);
+        if (!this.roam) this.pos.x = clamp(this.pos.x, -GOAT_LAND_HALF_X, GOAT_LAND_HALF_X);
         if (impact > 7) {
           this.vel.y = impact * 0.2;
           this.vel.x *= 0.4;
@@ -416,8 +490,15 @@ export class Goat {
       }
     } else {
       this.pos.y = this.groundY;
-      // trot back home when idle
-      if (!this.charging && Math.abs(this.pos.x) > 0.04) {
+      if (this.roam) {
+        // trotting gait: cadence follows speed, each half cycle is a hoof strike
+        if (this.moveSpeed > 0.15) {
+          const before = Math.floor(this.walkPhase / Math.PI);
+          this.walkPhase += dt * (6 + this.moveSpeed * 2.6);
+          if (Math.floor(this.walkPhase / Math.PI) !== before) this.steps++;
+        } else this.walkPhase = 0;
+      } else if (!this.charging && Math.abs(this.pos.x) > 0.04) {
+        // trot back home when idle
         const step = Math.sign(-this.pos.x) * Math.min(Math.abs(this.pos.x), 0.9 * dt);
         this.pos.x += step;
         this.walkPhase += dt * 11;
@@ -425,7 +506,7 @@ export class Goat {
         this.walkPhase = 0;
       }
     }
-    this.root.position.copy(this.pos);
+    this.root.position.copy(this.pos).add(this.lunge);
 
     // ── squash & stretch spring
     let target = 1;
@@ -440,21 +521,27 @@ export class Goat {
     const walking = this.walkPhase > 0;
     let yawTarget = Math.sin(time * 0.3) * 0.12;
     if (this.airborne) yawTarget = clamp(this.vel.x * 0.12, -0.7, 0.7);
-    else if (walking) yawTarget = -Math.sign(this.pos.x) * 0.9;
-    this.yaw = damp(this.yaw, yawTarget, 6, dt);
+    else if (walking && !this.roam) yawTarget = -Math.sign(this.pos.x) * 0.9;
+    if (this.roam) {
+      // shortest-angle turn towards the travel heading
+      let d = this.heading - this.yaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * (1 - Math.exp(-10 * dt));
+    } else this.yaw = damp(this.yaw, yawTarget, 6, dt);
     this.root.rotation.y = this.yaw;
     const pitchTarget = this.airborne ? -clamp(this.vel.y * 0.035, -0.45, 0.45) : this.charging ? 0.12 * this.charge : 0;
     this.bodyPivot.rotation.x = damp(this.bodyPivot.rotation.x, pitchTarget, 8, dt);
     const breath = Math.sin(time * 2.2);
     this.torso.scale.set(1 + breath * 0.015, 1 + breath * 0.02, 1);
-    this.bodyPivot.position.y = 0.62 + breath * 0.006 + (walking ? Math.abs(Math.sin(this.walkPhase)) * 0.03 : 0);
+    const bob = walking ? Math.abs(Math.sin(this.walkPhase)) * (this.roam ? 0.05 : 0.03) : 0;
+    this.bodyPivot.position.y = 0.62 + breath * 0.006 + bob;
 
     // ── legs
     this.legPivots.forEach((leg, i) => {
       const front = i < 2;
       let rx = 0;
       if (this.airborne) rx = front ? -0.75 : 0.65;
-      else if (walking) rx = Math.sin(this.walkPhase + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.45;
+      else if (walking) rx = Math.sin(this.walkPhase + (i === 0 || i === 3 ? 0 : Math.PI)) * (this.roam ? 0.32 + Math.min(this.moveSpeed, 5) * 0.06 : 0.45);
       else if (this.charging) rx = (front ? -0.15 : 0.2) * this.charge;
       leg.rotation.x = damp(leg.rotation.x, rx, 14, dt);
     });
@@ -472,7 +559,8 @@ export class Goat {
     if (this.charging) pitchH = Math.max(pitchH, 0.1);
     this.headYaw = damp(this.headYaw, yawH, 7, dt);
     this.headPitch = damp(this.headPitch, pitchH, 7, dt);
-    this.headPivot.rotation.set(-this.headPitch, this.headYaw, -this.headYaw * 0.15);
+    this.buttPitch *= Math.exp(-dt * 7);
+    this.headPivot.rotation.set(-this.headPitch + this.buttPitch, this.headYaw, -this.headYaw * 0.15);
 
     // ── blink
     this.blinkTimer -= dt;
@@ -499,6 +587,18 @@ export class Goat {
     this.bellX = clamp(this.bellX + this.bellVX * dt, -1.1, 1.1);
     this.bellPivot.rotation.set(this.bellX + Math.sin(time * 1.7) * 0.03, 0, this.bellZ);
 
+    // ── Spring Flame Crest
+    this.crestOn = damp(this.crestOn, this.crestTarget, 4, dt);
+    this.crest.visible = this.crestOn > 0.01;
+    if (this.crest.visible) {
+      const f = 1 + Math.sin(time * 9) * 0.06;
+      this.crest.scale.setScalar(this.crestOn);
+      this.crest.position.y = 0.62 + Math.sin(time * 2.2) * 0.03;
+      const flame = this.crest.children[1] as THREE.Sprite;
+      flame.scale.set(0.3 * f, 0.44 / f, 1);
+      this.crest.children[2].rotation.z = time * 1.5;
+    }
+
     // ── glow uniforms
     this.uniforms.uCharge.value = this.charging ? this.charge : damp(this.uniforms.uCharge.value, 0, 5, dt);
     this.uniforms.uHornGlow.value = 0.7 + this.uniforms.uCharge.value * 2.8 + Math.sin(time * 3) * 0.15;
@@ -509,6 +609,86 @@ export class Goat {
     this.shadow.position.set(this.pos.x, this.groundY + 0.035, this.pos.z);
     this.shadow.scale.setScalar(1.5 * GOAT_SCALE * (0.55 + 0.45 * fall) * (1 + (1 - this.squash) * 0.6));
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.8 * fall;
+  }
+
+  /** Equips exactly the given accessories (built on first use). */
+  setAccessories(ids: readonly AccessoryId[]): void {
+    for (const id of ['khan', 'mao', 'vong'] as const) {
+      const on = ids.includes(id);
+      let obj = this.accessories.get(id);
+      if (on && !obj) {
+        obj = this.buildAccessory(id);
+        this.accessories.set(id, obj);
+      }
+      if (obj) obj.visible = on;
+    }
+    const gold = ids.includes('sung');
+    if (gold && !this.hornMatGold) {
+      this.hornMatGold = new THREE.MeshStandardMaterial({ color: '#ffd24a', metalness: 1, roughness: 0.18, emissive: new THREE.Color('#7a4a08'), emissiveIntensity: 0.6 });
+      this.disposables.push(this.hornMatGold);
+    }
+    const mat = gold ? this.hornMatGold : this.hornMatBase;
+    if (mat) this.hornMeshes.forEach((m) => (m.material = mat));
+  }
+
+  private buildAccessory(id: 'khan' | 'mao' | 'vong'): THREE.Object3D {
+    const group = new THREE.Group();
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D = group) => {
+      const m = new THREE.Mesh(geo, mat);
+      parent.add(m);
+      this.disposables.push(geo);
+      return m;
+    };
+    const goldMat = new THREE.MeshStandardMaterial({ color: PALETTE.gold, metalness: 1, roughness: 0.22, emissive: new THREE.Color('#5a3a0a'), emissiveIntensity: 0.4 });
+    this.disposables.push(goldMat);
+    const r = this.collarNeckR;
+    if (id === 'khan') {
+      // knitted red scarf over the collar, gold stitch line, two tails swinging at the chest
+      const red = new THREE.MeshStandardMaterial({ color: '#d0262a', roughness: 0.7, emissive: new THREE.Color('#4a0606'), emissiveIntensity: 0.5 });
+      this.disposables.push(red);
+      mesh(new THREE.TorusGeometry(r + 0.035, 0.05, 12, 36), red).scale.z = 1.5;
+      mesh(new THREE.TorusGeometry(r + 0.083, 0.008, 6, 36), goldMat);
+      for (const sx of [-1, 1]) {
+        const tail = new THREE.CatmullRomCurve3([new THREE.Vector3(sx * 0.06, -(r + 0.05), 0), new THREE.Vector3(sx * 0.1, -(r + 0.16), 0.06), new THREE.Vector3(sx * 0.13 + 0.02, -(r + 0.3), 0.02)]);
+        mesh(taperedTube(tail, 10, 8, 0.045, 0.035), red);
+        mesh(new THREE.TorusGeometry(0.04, 0.007, 5, 14).rotateX(Math.PI / 2).translate(sx * 0.15, -(r + 0.3), 0.02), goldMat);
+      }
+      this.collarFrame?.add(group);
+    } else if (id === 'vong') {
+      // jade bead necklace just below the collar + gold pendant
+      const jade = new THREE.MeshStandardMaterial({ color: '#3fbf8f', roughness: 0.15, metalness: 0.1, emissive: new THREE.Color('#0b3a28'), emissiveIntensity: 0.6 });
+      this.disposables.push(jade);
+      const beads: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        beads.push(new THREE.SphereGeometry(0.024, 10, 8).translate(Math.cos(a) * (r + 0.045), Math.sin(a) * (r + 0.045), 0));
+      }
+      const merged = mergeBeads(beads);
+      mesh(merged, jade);
+      mesh(new THREE.SphereGeometry(0.035, 12, 10).translate(0, -(r + 0.09), 0.01), goldMat);
+      group.position.z = -0.06;
+      this.collarFrame?.add(group);
+    } else {
+      // Mũ Mão Vàng: lacquer cap with a gold band and the two little "cánh chuồn" wings
+      const lacq = new THREE.MeshStandardMaterial({ color: '#7a1216', roughness: 0.35, emissive: new THREE.Color('#2a0405'), emissiveIntensity: 0.5 });
+      this.disposables.push(lacq);
+      mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.07, 20), lacq).position.y = 0;
+      mesh(new THREE.SphereGeometry(0.085, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), lacq).position.y = 0.035;
+      mesh(new THREE.TorusGeometry(0.093, 0.012, 6, 24).rotateX(Math.PI / 2), goldMat).position.y = -0.018;
+      mesh(new THREE.SphereGeometry(0.022, 10, 8), goldMat).position.set(0, 0.125, 0);
+      for (const sx of [-1, 1]) {
+        const wing = mesh(new THREE.SphereGeometry(1, 16, 8), goldMat);
+        wing.scale.set(0.075, 0.034, 0.006);
+        wing.position.set(sx * 0.15, 0.06, -0.03);
+        wing.rotation.z = sx * 0.25;
+      }
+      group.position.set(0, 0.27, 0.07);
+      group.rotation.x = 0.15;
+      group.scale.setScalar(1.15);
+      this.headPivot.add(group);
+    }
+    group.traverse((o) => o.layers.set(NO_REFLECT_LAYER));
+    return group;
   }
 
   dispose(): void {

@@ -2,6 +2,28 @@ import { PENTATONIC } from './config';
 
 type Ctx = AudioContext;
 
+/** Sequencer: 88 BPM sixteenth notes. */
+const STEP = 60 / 88 / 4;
+/** Hò xự xang xê cống (C D F G A) over three octaves, index = scale degree. */
+const SCALE = [130.81, 146.83, 174.61, 196.0, 220.0, 261.63, 293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0, 1046.5, 1174.66, 1396.91, 1567.98, 1760.0];
+const DRONE = [65.41, 55.0, 43.65, 49.0];
+const R = -1;
+/** Two 16-step đàn tranh motifs per mood (scale degrees, R = rest). */
+const MOTIFS: Record<'night' | 'newyear' | 'dawn', readonly [readonly number[], readonly number[]]> = {
+  night: [
+    [10, R, R, 8, R, R, 7, R, 8, R, R, R, 5, R, R, R],
+    [9, R, R, 10, R, R, 12, R, 10, R, R, R, 8, R, R, R],
+  ],
+  newyear: [
+    [10, R, 12, R, 13, R, 12, 10, 11, R, 10, R, 8, R, 7, R],
+    [12, R, 13, R, 14, R, 13, 12, 10, R, 12, R, 13, R, 15, R],
+  ],
+  dawn: [
+    [12, R, R, 13, R, 15, R, R, 13, R, 12, R, R, 10, R, R],
+    [13, R, R, 12, R, 10, R, R, 11, R, 12, R, R, 15, R, R],
+  ],
+};
+
 /** Procedural Web Audio synth: đàn tranh-style plucks, droplets, chimes, hum and fireworks. */
 export class AudioEngine {
   private ctx: Ctx | null = null;
@@ -9,8 +31,17 @@ export class AudioEngine {
   private reverbSend: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private hum: { osc: OscillatorNode; osc2: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
-  private pad: { nodes: AudioScheduledSourceNode[]; gain: GainNode } | null = null;
-  private muted = false;
+  private musicOn = true;
+  private sfxOn = true;
+  private musicBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  /** True while the sequencer schedules notes: out() routes them to the music bus. */
+  private routeMusic = false;
+  private ducked = false;
+  private mood: 'night' | 'newyear' | 'dawn' = 'night';
+  private seq: { timer: number; next: number; step: number; bar: number } | null = null;
+  private musicWet: GainNode | null = null;
+  private sfxWet: GainNode | null = null;
 
   get ready(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
@@ -31,8 +62,14 @@ export class AudioEngine {
       comp.release.value = 0.25;
       comp.connect(ctx.destination);
       this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.8;
+      this.master.gain.value = 0.8;
       this.master.connect(comp);
+      this.musicBus = ctx.createGain();
+      this.musicBus.gain.value = this.musicLevel();
+      this.musicBus.connect(this.master);
+      this.sfxBus = ctx.createGain();
+      this.sfxBus.gain.value = this.sfxOn ? 1 : 0;
+      this.sfxBus.connect(this.master);
       // procedural convolution reverb
       const convolver = ctx.createConvolver();
       convolver.buffer = this.makeImpulse(ctx, 2.4, 2.8);
@@ -40,6 +77,12 @@ export class AudioEngine {
       this.reverbSend.gain.value = 0.32;
       this.reverbSend.connect(convolver);
       convolver.connect(this.master);
+      this.musicWet = ctx.createGain();
+      this.musicWet.gain.value = this.musicLevel();
+      this.musicWet.connect(this.reverbSend);
+      this.sfxWet = ctx.createGain();
+      this.sfxWet.gain.value = this.sfxOn ? 1 : 0;
+      this.sfxWet.connect(this.reverbSend);
       this.noiseBuffer = this.makeNoise(ctx);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -53,13 +96,51 @@ export class AudioEngine {
     if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
+  /** Legacy single switch: both music and effects. */
   setMuted(m: boolean): void {
-    this.muted = m;
-    if (this.ctx && this.master) {
-      const t = this.ctx.currentTime;
-      this.master.gain.cancelScheduledValues(t);
-      this.master.gain.setTargetAtTime(m ? 0 : 0.8, t, 0.05);
-    }
+    this.setMusic(!m);
+    this.setSfx(!m);
+  }
+
+  private get silent(): boolean {
+    return this.routeMusic ? !this.musicOn : !this.sfxOn;
+  }
+
+  private musicLevel(): number {
+    return this.musicOn ? (this.ducked ? 0.16 : 0.62) : 0;
+  }
+
+  private ramp(g: GainNode | null, v: number, tc = 0.12): void {
+    if (!this.ctx || !g) return;
+    const t = this.ctx.currentTime;
+    g.gain.cancelScheduledValues(t);
+    g.gain.setTargetAtTime(v, t, tc);
+  }
+
+  setMusic(on: boolean): void {
+    this.musicOn = on;
+    this.ramp(this.musicBus, this.musicLevel());
+    this.ramp(this.musicWet, this.musicLevel());
+    if (on) this.startPad();
+  }
+
+  setSfx(on: boolean): void {
+    this.sfxOn = on;
+    this.ramp(this.sfxBus, on ? 1 : 0, 0.05);
+    this.ramp(this.sfxWet, on ? 1 : 0, 0.05);
+    if (!on) this.stopHum();
+  }
+
+  /** The background music follows the story mood. */
+  setMood(m: 'night' | 'newyear' | 'dawn'): void {
+    this.mood = m;
+  }
+
+  /** Lowers the music under the finale tune. */
+  duck(on: boolean): void {
+    this.ducked = on;
+    this.ramp(this.musicBus, this.musicLevel(), 0.4);
+    this.ramp(this.musicWet, this.musicLevel(), 0.4);
   }
 
   private makeImpulse(ctx: Ctx, seconds: number, decay: number): AudioBuffer {
@@ -81,20 +162,23 @@ export class AudioEngine {
   }
 
   private out(node: AudioNode, wet = 0.5): void {
-    if (!this.master || !this.reverbSend || !this.ctx) return;
-    node.connect(this.master);
+    const bus = this.routeMusic ? this.musicBus : this.sfxBus;
+    if (!bus || !this.reverbSend || !this.ctx) return;
+    node.connect(bus);
     if (wet > 0) {
+      // wet signal passes through its bus too, so muting music also silences its reverb tail
       const g = this.ctx.createGain();
       g.gain.value = wet;
       node.connect(g);
-      g.connect(this.reverbSend);
+      const send = this.routeMusic ? this.musicWet : this.sfxWet;
+      g.connect(send ?? this.reverbSend);
     }
   }
 
   /** Plucked zither voice with the characteristic upward bend into pitch and late vibrato. */
   pluck(freq: number, when = 0, gain = 0.22, decay = 1.6, wet = 0.55): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.silent) return;
     const t = ctx.currentTime + when;
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
@@ -134,7 +218,7 @@ export class AudioEngine {
   /** Inharmonic bell partial layered over chimes. */
   bell(freq: number, when = 0, gain = 0.08): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.silent) return;
     const t = ctx.currentTime + when;
     for (const [ratio, g, d] of [[1, 1, 1.8], [2.76, 0.45, 1.1], [5.4, 0.2, 0.6]] as const) {
       const o = ctx.createOscillator();
@@ -153,7 +237,7 @@ export class AudioEngine {
 
   droplet(when = 0, gain = 0.3): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.silent) return;
     const t = ctx.currentTime + when;
     const o = ctx.createOscillator();
     o.type = 'sine';
@@ -191,7 +275,7 @@ export class AudioEngine {
 
   startHum(): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || this.hum) return;
+    if (!ctx || this.silent || this.hum) return;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -232,7 +316,7 @@ export class AudioEngine {
 
   whoosh(strength: number): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || !this.noiseBuffer) return;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -254,7 +338,7 @@ export class AudioEngine {
 
   land(impact: number): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.silent) return;
     const t = ctx.currentTime;
     const o = ctx.createOscillator();
     o.type = 'sine';
@@ -275,7 +359,7 @@ export class AudioEngine {
   /** Soft filtered-noise thump with a little crackle tail. */
   fireworkThump(when = 0): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || !this.noiseBuffer) return;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
     const t = ctx.currentTime + when;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -311,7 +395,7 @@ export class AudioEngine {
   /** Low "trống" hit: pitched sine thump with a skin-noise attack. */
   drum(when = 0, gain = 0.32, pitch = 92): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || !this.noiseBuffer) return;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
     const t = ctx.currentTime + when;
     const o = ctx.createOscillator();
     o.type = 'sine';
@@ -344,7 +428,7 @@ export class AudioEngine {
   /** Bright "chũm chọe" cymbal splash. */
   cymbal(when = 0, gain = 0.07): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || !this.noiseBuffer) return;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
     const t = ctx.currentTime + when;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -365,7 +449,7 @@ export class AudioEngine {
   /** Temple gong: inharmonic partials with a slow swell. */
   gong(when = 0, gain = 0.16): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.silent) return;
     const t = ctx.currentTime + when;
     for (const [ratio, g, d] of [[1, 1, 4.2], [1.48, 0.5, 3.2], [2.1, 0.35, 2.4], [2.76, 0.2, 1.6]] as const) {
       const o = ctx.createOscillator();
@@ -385,7 +469,7 @@ export class AudioEngine {
 
   /** Countdown tick (last ten seconds before Giao Thừa). */
   tick(final = false): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     this.drum(0, final ? 0.4 : 0.22, final ? 70 : 110);
     this.bell(final ? 1568 : 1046.5, 0.01, final ? 0.08 : 0.05);
   }
@@ -393,7 +477,7 @@ export class AudioEngine {
   /** Brush swish for "Xin Chữ". */
   brush(duration = 1.4): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || !this.noiseBuffer) return;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -421,7 +505,7 @@ export class AudioEngine {
    * over trống and chũm chọe, closing on a sustained chord and bells. ~8 s.
    */
   climax(burstDelays: readonly number[], rise: number): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     burstDelays.forEach((d) => this.fireworkThump(d + rise));
     this.gong(0.05, 0.14);
     // C4 D4 F4 G4 A4 C5 D5 F5 G5 A5 C6
@@ -453,9 +537,80 @@ export class AudioEngine {
     this.drum(end, 0.4, 80);
   }
 
+  /* ── Rước Xuân ── */
+
+  /** Soft wooden hoof tick while trotting. */
+  step(alt: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(alt ? 1180 : 980, t);
+    o.frequency.exponentialRampToValueAtTime(alt ? 700 : 600, t + 0.05);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.035, t + 0.003);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(env);
+    this.out(env, 0.1);
+    o.start(t);
+    o.stop(t + 0.08);
+  }
+
+  /** Gõ Nhịp Đàn Tranh: ascending pentatonic beat (i = 0..2); `perfect` adds a bell overtone. */
+  chimeBeat(i: number, perfect: boolean): void {
+    if (!this.ctx || this.silent) return;
+    const f = PENTATONIC[(i * 2) % PENTATONIC.length] * (i >= 2 ? 1.5 : 1);
+    this.pluck(f, 0, 0.24, 1.6);
+    this.pluck(f * 2, 0.04, 0.08, 1.2);
+    if (perfect) this.bell(f * 2, 0.02, 0.07);
+  }
+
+  /** Đấu Sừng tap: a wooden knock whose pitch climbs with the spirit gauge (0..1). */
+  duelTap(level: number): void {
+    if (!this.ctx || this.silent) return;
+    this.drum(0, 0.16, 140 + level * 120);
+    this.pluck(PENTATONIC[Math.min(PENTATONIC.length - 1, Math.floor(level * PENTATONIC.length))], 0.01, 0.06, 0.5, 0.3);
+  }
+
+  /** Playful "laugh" chime: quick descending-then-rising pentatonic giggle. */
+  laugh(): void {
+    if (!this.ctx || this.silent) return;
+    [4, 3, 4, 5].forEach((k, i) => this.pluck(PENTATONIC[k] * 1.5, i * 0.07, 0.07, 0.5, 0.5));
+  }
+
+  /** A companion joins the parade: confetti sparkle + rising arpeggio. */
+  recruitChime(): void {
+    if (!this.ctx || this.silent) return;
+    [0, 2, 3, 4, 5].forEach((k, i) => this.pluck(PENTATONIC[k] * 2, i * 0.06, 0.1, 1.2, 0.6));
+    this.bell(2093, 0.3, 0.06);
+    this.cymbal(0.02, 0.03);
+  }
+
+  /** Truyền Lửa Xuân: warm swell + flame whoosh as Ngọ hands the flame to Dê Ngọc. */
+  handover(): void {
+    if (!this.ctx || this.silent) return;
+    this.gong(0, 0.09);
+    [261.63, 392, 523.25].forEach((f, i) => this.pluck(f, 0.2 + i * 0.12, 0.12, 2.6, 0.7));
+    this.whoosh(0.7);
+    this.bell(1568, 1.1, 0.06);
+    this.bell(2093, 1.3, 0.05);
+  }
+
+  /** Grand finale cascade: layered pentatonic bells falling across three octaves. */
+  paradeCascade(): void {
+    if (!this.ctx || this.silent) return;
+    for (let i = 0; i < 18; i++) {
+      const f = PENTATONIC[(17 - i) % PENTATONIC.length] * (i < 6 ? 2 : i < 12 ? 1 : 0.5);
+      this.bell(f * 2, 0.6 + i * 0.09, 0.035);
+      this.pluck(f, 0.6 + i * 0.09, 0.07, 1.4, 0.6);
+    }
+  }
+
   /** Cá Chép Vượt Vũ Môn: splash + rising pentatonic glissando. */
   koiLeap(): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     this.droplet(0, 0.22);
     PENTATONIC.forEach((f, i) => this.pluck(f * 1.5, 0.05 + i * 0.06, 0.08, 1.0, 0.7));
     this.bell(2093, 0.45, 0.04);
@@ -464,7 +619,7 @@ export class AudioEngine {
   /** Soft rustle of leaves + plucked chord (tree hotspot). */
   rustle(): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || !this.noiseBuffer) return;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -486,48 +641,74 @@ export class AudioEngine {
 
   /** Warm gate chime + fluttering sparkle for the golden butterflies. */
   gateChime(): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     [523.25, 659.25, 783.99].forEach((f, i) => this.bell(f, i * 0.05, 0.06));
     for (let i = 0; i < 8; i++) this.pluck(PENTATONIC[(i * 2) % PENTATONIC.length] * 2, 0.25 + i * 0.05, 0.035, 0.4, 0.8);
   }
 
-  /** Playful synthesized goat bleat ("mehh") with a tiny bell. */
+  /**
+   * Soft goat bleat ("mehh"): a triangle + sine pair through two gentle vocal formants (≈ 700 Hz and
+   * 1.5 kHz) with a light vibrato — rounder than the old sawtooth, then a tiny bell.
+   */
   bleat(): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.silent) return;
     const t = ctx.currentTime;
+    const src = ctx.createGain();
     const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(380, t);
-    o.frequency.linearRampToValueAtTime(440, t + 0.08);
-    o.frequency.linearRampToValueAtTime(360, t + 0.42);
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(330, t);
+    o.frequency.linearRampToValueAtTime(390, t + 0.09);
+    o.frequency.linearRampToValueAtTime(300, t + 0.46);
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(660, t);
+    o2.frequency.linearRampToValueAtTime(780, t + 0.09);
+    o2.frequency.linearRampToValueAtTime(600, t + 0.46);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.3;
     const vib = ctx.createOscillator();
-    vib.frequency.value = 11;
+    vib.frequency.value = 7;
     const vg = ctx.createGain();
-    vg.gain.value = 22;
+    vg.gain.value = 9;
     vib.connect(vg);
     vg.connect(o.frequency);
-    const formant = ctx.createBiquadFilter();
-    formant.type = 'bandpass';
-    formant.frequency.value = 1150;
-    formant.Q.value = 3;
+    vg.connect(o2.frequency);
+    o.connect(src);
+    o2.connect(g2);
+    g2.connect(src);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.12, t + 0.04);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
-    o.connect(formant);
-    formant.connect(env);
+    env.gain.exponentialRampToValueAtTime(0.16, t + 0.06);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
+    for (const [f, q, g] of [[700, 4, 0.7], [1500, 5, 0.35]] as const) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      const gg = ctx.createGain();
+      gg.gain.value = g;
+      src.connect(bp);
+      bp.connect(gg);
+      gg.connect(env);
+    }
     this.out(env, 0.25);
-    o.start(t);
-    vib.start(t);
-    o.stop(t + 0.5);
-    vib.stop(t + 0.5);
-    this.bell(1568, 0.05, 0.05);
+    for (const n of [o, o2, vib]) {
+      n.start(t);
+      n.stop(t + 0.56);
+    }
+    this.bell(1568, 0.05, 0.04);
+  }
+
+  /** Gõ Nhịp Đàn Tranh: the companion's phrase note (perfect beats ring with a bell overtone). */
+  chimeNote(freq: number, perfect: boolean): void {
+    this.pluck(freq, 0, perfect ? 0.26 : 0.17, perfect ? 2.0 : 1.4, 0.6);
+    if (perfect) this.bell(freq * 2, 0.02, 0.05);
   }
 
   /** Coin-like chime for a collected lì xì. */
   coin(): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     this.bell(1975.5, 0, 0.06);
     this.bell(2637, 0.08, 0.05);
     this.pluck(1046.5, 0.12, 0.1, 0.8);
@@ -535,7 +716,7 @@ export class AudioEngine {
 
   /** Soft whoosh + upward plucks as a wish lantern is released. */
   releaseLantern(): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     this.whoosh(0.4);
     [0, 2, 4, 5].forEach((k, i) => this.pluck(PENTATONIC[k], 0.15 + i * 0.12, 0.1, 1.8));
   }
@@ -543,7 +724,7 @@ export class AudioEngine {
   /** Quiet far-away firework (Giao Thừa mood). */
   distantFirework(): void {
     const ctx = this.ctx;
-    if (!ctx || this.muted || !this.noiseBuffer) return;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
     const t = ctx.currentTime + 0.35;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -563,7 +744,7 @@ export class AudioEngine {
 
   /** Shimmer when the world evolves to a new tier. */
   tierUp(tier: number): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     const base = PENTATONIC[tier % PENTATONIC.length];
     [1, 1.5, 2].forEach((m, i) => this.pluck(base * m, i * 0.09, 0.1, 2.2, 0.7));
     this.bell(base * 4, 0.3, 0.04);
@@ -571,57 +752,151 @@ export class AudioEngine {
 
   /** Pre-climax harmonic swell (7/8). */
   resonance(): void {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.silent) return;
     [261.63, 392, 523.25, 783.99, 1046.5].forEach((f, i) => this.pluck(f, i * 0.35, 0.07 + i * 0.012, 3.2, 0.8));
     [1318.5, 1568].forEach((f, i) => this.bell(f, 1.6 + i * 0.4, 0.04));
   }
 
-  /** Very quiet open-fifth pad for atmosphere. */
+  /**
+   * Nhạc xuân ngũ cung: a light 16-step sequencer (88 BPM, 16ths) on the music bus — đàn tranh arpeggios
+   * in hò xự xang xê cống, a breathy sáo trúc line, a soft drone and distant festival drums. The
+   * arrangement follows the mood: sparse and low at night, full drums at Giao Thừa, airy at dawn.
+   */
   startPad(): void {
     const ctx = this.ctx;
-    if (!ctx || this.pad) return;
-    const t = ctx.currentTime;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.028, t + 4);
+    if (!ctx || this.seq) return;
+    this.seq = { timer: window.setInterval(() => this.schedule(), 60), next: ctx.currentTime + 0.4, step: 0, bar: 0 };
+  }
+
+  private schedule(): void {
+    const ctx = this.ctx;
+    const s = this.seq;
+    if (!ctx || !s || ctx.state !== 'running') return;
+    if (s.next < ctx.currentTime) s.next = ctx.currentTime + 0.05;
+    while (s.next < ctx.currentTime + 0.25) {
+      if (this.musicOn) {
+        this.routeMusic = true;
+        try {
+          this.playStep(s.step, s.bar, s.next - ctx.currentTime);
+        } finally {
+          this.routeMusic = false;
+        }
+      }
+      s.next += STEP;
+      s.step = (s.step + 1) % 16;
+      if (s.step === 0) s.bar = (s.bar + 1) % 8;
+    }
+  }
+
+  private playStep(step: number, bar: number, when: number): void {
+    const m = this.mood;
+    const phrase = MOTIFS[m][(bar >> 1) % 2];
+    // drone: one soft chord root per bar (C · A · F · G)
+    if (step === 0) this.padNote(DRONE[bar % 4], when, STEP * 16, m === 'newyear' ? 0.032 : 0.026);
+    // đàn tranh: the motif, an octave lift every fourth bar at Giao Thừa
+    const deg = phrase[step];
+    if (deg >= 0) {
+      const lift = m === 'newyear' && bar % 4 === 3 ? 5 : 0;
+      const f = SCALE[Math.min(SCALE.length - 1, deg + lift)];
+      this.pluck(f, when, m === 'night' ? 0.055 : 0.07, m === 'dawn' ? 1.8 : 1.4, 0.65);
+      if (m !== 'night' && step % 4 === 0) this.pluck(f / 2, when, 0.03, 1.2, 0.5);
+    }
+    // sáo trúc
+    if (m === 'night' && bar % 4 === 1 && step === 4) this.flute(SCALE[11], when, 1.6, 0.03);
+    if (m === 'dawn' && bar % 2 === 1 && step === 2) this.flute(SCALE[12 + (bar % 4 === 3 ? 1 : 0)], when, 1.8, 0.034);
+    if (m === 'newyear' && bar % 2 === 1 && step === 12) {
+      this.flute(SCALE[13], when, 0.32, 0.03);
+      this.flute(SCALE[14], when + STEP * 2, 0.5, 0.03);
+    }
+    // trống hội xa
+    if (m === 'newyear') {
+      if (step === 0 || step === 8) this.drum(when, step === 0 ? 0.13 : 0.09, step === 0 ? 78 : 92);
+      if (step === 12 && bar % 2 === 1) this.drum(when, 0.06, 130);
+      if (step === 4 && bar % 4 === 3) this.cymbal(when, 0.025);
+    } else if (m === 'night') {
+      if (step === 0 && bar % 2 === 0) this.drum(when, 0.06, 70);
+    } else if (step === 8) this.drum(when, 0.035, 210);
+  }
+
+  /** Breathy bamboo flute: sine with a soft attack, late vibrato and a band-passed breath noise. */
+  private flute(freq: number, when: number, dur: number, gain: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
+    const t = ctx.currentTime + when;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.18, dur * 0.4));
+    env.gain.setValueAtTime(gain, t + dur * 0.7);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.25);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(freq * 0.97, t);
+    o.frequency.exponentialRampToValueAtTime(freq, t + 0.12);
+    const o2 = ctx.createOscillator();
+    o2.type = 'triangle';
+    o2.frequency.value = freq * 2;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.1;
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 5.2;
+    const vg = ctx.createGain();
+    vg.gain.setValueAtTime(0, t);
+    vg.gain.linearRampToValueAtTime(freq * 0.009, t + Math.min(0.5, dur * 0.6));
+    vib.connect(vg);
+    vg.connect(o.frequency);
+    const breath = ctx.createBufferSource();
+    breath.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = freq * 1.4;
+    bp.Q.value = 1.6;
+    const bg = ctx.createGain();
+    bg.gain.value = 0.22;
+    breath.connect(bp);
+    bp.connect(bg);
+    bg.connect(env);
+    o.connect(env);
+    o2.connect(g2);
+    g2.connect(env);
+    this.out(env, 0.7);
+    for (const n of [o, o2, vib, breath]) {
+      n.start(t);
+      n.stop(t + dur + 0.3);
+    }
+  }
+
+  /** Soft drone chord tone (root + fifth), slow attack and release. */
+  private padNote(freq: number, when: number, dur: number, gain: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent) return;
+    const t = ctx.currentTime + when;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(gain, t + 0.9);
+    env.gain.setValueAtTime(gain, t + dur * 0.8);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.6);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 700;
-    lp.connect(gain);
-    this.out(gain, 0.8);
-    const nodes: AudioScheduledSourceNode[] = [];
-    for (const [f, detune] of [[130.81, -4], [196, 3], [261.63, 5]] as const) {
+    lp.frequency.value = 620;
+    lp.connect(env);
+    for (const [f, type] of [[freq, 'sine'], [freq * 1.5, 'triangle'], [freq * 2.003, 'sine']] as const) {
       const o = ctx.createOscillator();
-      o.type = 'sine';
+      o.type = type;
       o.frequency.value = f;
-      o.detune.value = detune;
-      o.connect(lp);
+      const g = ctx.createGain();
+      g.gain.value = type === 'triangle' ? 0.35 : 0.6;
+      o.connect(g);
+      g.connect(lp);
       o.start(t);
-      nodes.push(o);
+      o.stop(t + dur + 0.7);
     }
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.08;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 250;
-    lfo.connect(lfoGain);
-    lfoGain.connect(lp.frequency);
-    lfo.start(t);
-    nodes.push(lfo);
-    this.pad = { nodes, gain };
+    this.out(env, 0.8);
   }
 
   dispose(): void {
     this.stopHum();
-    if (this.pad) {
-      this.pad.nodes.forEach((n) => {
-        try {
-          n.stop();
-        } catch {
-          /* already stopped */
-        }
-      });
-      this.pad = null;
-    }
+    if (this.seq) window.clearInterval(this.seq.timer);
+    this.seq = null;
     if (this.ctx) void this.ctx.close();
     this.ctx = null;
   }

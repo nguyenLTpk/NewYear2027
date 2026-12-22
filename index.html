@@ -4,9 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#091326" />
-    <meta name="description" content="Thiên Hà Mùi 2027 – Dê Ngọc Hái Lộc: trải nghiệm Tết 3D tương tác, húc lồng đèn hái lộc và gửi thiệp chúc Xuân Đinh Mùi." />
-    <meta property="og:title" content="Thiên Hà Mùi 2027 – Dê Ngọc Hái Lộc" />
-    <meta property="og:description" content="Chạm để Khai Xuân, húc lồng đèn hái lộc và gieo lời chúc Đinh Mùi 2027." />
+    <meta name="description" content="Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân: dẫn Dê Ngọc qua cầu mây rước đủ 12 con giáp, húc lồng đèn hái lộc và gửi thiệp chúc Xuân Đinh Mùi." />
+    <meta property="og:title" content="Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân" />
+    <meta property="og:description" content="Rước đủ 12 con giáp về Cổng Tam Quan, húc lồng đèn hái lộc và gieo lời chúc Đinh Mùi 2027." />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="vi_VN" />
+    <!-- Social preview (Zalo / Messenger / Facebook). The PNG is a static file in public/, never loaded by WebGL.
+         Build with SITE_URL=https://your.site/path to turn these into absolute URLs (most crawlers require it). -->
+    <meta property="og:image" content="./og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Dê Ngọc gốm trước Cổng Tam Quan trên Quần Đảo Rước Xuân – Đinh Mùi 2027" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân" />
+    <meta name="twitter:description" content="Rước đủ 12 con giáp về Cổng Tam Quan, húc lồng đèn hái lộc và gieo lời chúc Đinh Mùi 2027." />
+    <meta name="twitter:image" content="./og-image.png" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23091326'/%3E%3Cpath d='M32 12c-7 9-12 16-12 23a12 12 0 0 0 24 0c0-7-5-14-12-23z' fill='%23B7F0FF'/%3E%3Ccircle cx='32' cy='36' r='5' fill='%23F6C85F'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,7 +27,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,700;0,800;1,500&display=swap"
     />
-    <title>Thiên Hà Mùi 2027 – Dê Ngọc Hái Lộc</title>
+    <title>Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân</title>
     <style>
       /* Critical splash: paints instantly while fonts load and shaders compile. */
       html, body { margin: 0; height: 100%; background: radial-gradient(120% 80% at 50% 20%, #0f3a4a, #091326 60%); }
@@ -35,7 +48,7 @@
       <canvas id="scene" aria-label="Cảnh 3D Thiên Hà Mùi 2027"></canvas>
       <div id="ui-root"></div>
       <div id="splash" aria-live="polite">
-        <p class="k">Thiên Hà Mùi · Dê Ngọc Hái Lộc</p>
+        <p class="k">Thiên Hà Mùi · Quần Đảo Rước Xuân</p>
         <p class="t">Đinh Mùi <i>2027</i></p>
         <p class="l">Đang thắp đèn lồng…</p>
       </div>

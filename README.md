@@ -1,4 +1,4 @@
-# Thiên Hà Mùi 2027 – Dê Ngọc Hái Lộc
+# Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân
 
 An interactive 3D Lunar New Year experience for the Year of the Goat (Đinh Mùi 2027).
 All geometry, textures, audio and QR codes are generated procedurally: no image, model or audio files.
@@ -22,7 +22,16 @@ npm run preview    # serve dist/ locally
 - **Cloudflare Pages:** build command `npm run build`, output directory `dist`.
 - **Vercel:** framework preset "Vite" (or "Other"), build command `npm run build`, output directory `dist`.
 
-## Controls
+## Modes
+
+- **Rước Xuân** (default): lead Dê Ngọc across four golden cloud bridges, meet the 11 other zodiac animals in quick
+  mini-games (Truyền Lửa with Ngọ, Gõ Nhịp Đàn Tranh, Đấu Sừng, Rượt Lộc) and gather all 12 at Cổng Tam Quan.
+  Move with WASD / arrow keys, click or tap to walk (routes over the bridges), drag for a thumbstick, Space or
+  "Gặp [Tên]" to meet. The La Bàn 12 Cung radar and the golden ground arrow always point to the next companion.
+- **Húc Đèn**: the classic lantern headbutt below.
+- **Ngắm 360°**: orbit and zoom around the whole archipelago.
+
+## Controls (Húc Đèn)
 
 | Action | Mouse / touch | Keyboard |
 | --- | --- | --- |

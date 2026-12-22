@@ -42,6 +42,10 @@ export class LanternField {
   private ignite = 0;
   private suspended = false;
   private suspendT = 0;
+  /** Leave timing: the finale clears in 0.8 s; the Rước Xuân hand-off floats them up one by one. */
+  private leaveDur = 0.8;
+  private leaveStagger = 0;
+  private riseK = 4;
   private disposables: Array<{ dispose(): void }> = [];
   private rand = Math.random;
 
@@ -225,6 +229,26 @@ export class LanternField {
   setSuspended(s: boolean): void {
     this.suspended = s;
     this.suspendT = 0;
+    this.leaveDur = 0.8;
+    this.leaveStagger = 0;
+    this.riseK = 4;
+  }
+
+  /**
+   * Gentle hand-off (reveal → Rước Xuân): the freshly lit lanterns drift up into the night one after
+   * another instead of vanishing. Same suspended state, so `setSuspended(false)` brings them back.
+   */
+  release(): void {
+    this.suspended = true;
+    this.suspendT = 0;
+    this.leaveDur = 1.6;
+    this.leaveStagger = 0.12;
+    this.riseK = 1.1;
+  }
+
+  /** True while any lantern is still visible (used to keep updating them during a release). */
+  get anyVisible(): boolean {
+    return this.lanterns.some((l) => l.active);
   }
 
   get suspendedState(): boolean {
@@ -293,7 +317,8 @@ export class LanternField {
 
       l.appear = Math.min(1, l.appear + dt * 1.6);
       const s = easeOutBack(l.appear) * igniteGate;
-      const leave = this.suspended ? clamp(1 - this.suspendT / 0.8, 0, 1) : 1;
+      const lt = Math.max(0, this.suspendT - l.index * this.leaveStagger);
+      const leave = this.suspended ? clamp(1 - lt / this.leaveDur, 0, 1) : 1;
       l.group.scale.setScalar(Math.max(0.001, s * leave));
       if (this.suspended && leave <= 0) {
         l.active = false;
@@ -327,7 +352,10 @@ export class LanternField {
       }
       // keep inside current zone (resize / portrait)
       l.pos.x = clamp(l.pos.x, -zone.halfW - 0.8, zone.halfW + 0.8);
-      if (this.suspended) l.pos.y += this.suspendT * this.suspendT * 4;
+      if (this.suspended) {
+        const lt2 = Math.max(0, this.suspendT - l.index * this.leaveStagger);
+        l.pos.y += lt2 * lt2 * this.riseK + lt2 * (this.leaveStagger > 0 ? 1.2 : 0);
+      }
       l.group.position.copy(l.pos);
       l.group.rotation.z = Math.sin(time * 1.1 + l.phase) * 0.08;
       l.group.rotation.y = time * 0.3 + l.phase;

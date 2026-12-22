@@ -2,6 +2,8 @@ import QRCode from 'qrcode';
 import { PALETTE } from '../core/config';
 import type { GiftPayload, Theme } from '../core/state';
 import { drawCalligraphy, getChu } from './calligraphy';
+import { RELATION_INFO, ZODIAC_BY_ID, ZODIAC_ORDER, isCompanion } from '../data/zodiacs';
+import { drawEmblem } from '../scene/zodiacArt';
 
 export const LIMITS = { name: 24, wish: 140, title: 60 } as const;
 
@@ -118,11 +120,21 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Web Share (Zalo / Messenger sheet on phones). Returns 'shared' | 'cancelled' | 'unsupported'. */
+/**
+ * Web Share (Zalo / Messenger sheet on phones). Returns 'shared' | 'cancelled' | 'unsupported'.
+ * With a file (the PNG card) the link also goes into the text: several Android targets drop `url`
+ * when files are attached. Browsers that cannot share files get the plain link share.
+ */
 export async function shareNative(opts: { title: string; text: string; url: string; file?: File }): Promise<'shared' | 'cancelled' | 'unsupported'> {
   if (typeof navigator.share !== 'function') return 'unsupported';
-  const data: ShareData = { title: opts.title, text: opts.text, url: opts.url };
-  if (opts.file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [opts.file] })) data.files = [opts.file];
+  let data: ShareData = { title: opts.title, text: opts.text, url: opts.url };
+  let withFile = false;
+  try {
+    withFile = !!opts.file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [opts.file] });
+  } catch {
+    withFile = false;
+  }
+  if (withFile && opts.file) data = { title: opts.title, text: `${opts.text}\n${opts.url}`, files: [opts.file] };
   try {
     await navigator.share(data);
     return 'shared';
@@ -137,8 +149,8 @@ export function canShareNative(): boolean {
 
 /* ────────────────────────────── 1080×1350 PNG card ────────────────────────────── */
 
-const DISPLAY = '"Playfair Display", "Times New Roman", serif';
-const BODY = '"Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif';
+export const DISPLAY = '"Playfair Display", "Times New Roman", serif';
+export const BODY = '"Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif';
 
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
   const words = text.split(' ');
@@ -162,7 +174,7 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
   return lines;
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -225,24 +237,33 @@ function drawBranch(ctx: CanvasRenderingContext2D, x: number, y: number, dir: 1 
   ctx.restore();
 }
 
+/** Size of the 3D scene window on the 1080×1350 card (hero shots are rendered straight at this size). */
+export const CARD_SHOT = { w: 940, h: 620 } as const;
+
 export interface CardOptions {
   payload: GiftPayload;
   url: string;
+  /** Pre-rendered scene image (e.g. the hero shot, CARD_SHOT-sized); takes precedence over `snapshot`. */
+  shot?: HTMLCanvasElement;
   /** Renders one frame synchronously and returns the WebGL canvas (call drawImage immediately). */
-  snapshot: () => HTMLCanvasElement;
+  snapshot?: () => HTMLCanvasElement;
+  /** "Thiệp 12 Con Giáp": the parade arc snapshot gets a 12/12 seal and a strip of all twelve emblems. */
+  stamp12?: boolean;
 }
 
 export async function renderCard(opts: CardOptions): Promise<HTMLCanvasElement> {
   const W = 1080;
   const H = 1350;
-  const IMG = { x: 70, y: 128, w: 940, h: 620 };
+  const IMG = { x: 70, y: 128, w: CARD_SHOT.w, h: CARD_SHOT.h };
 
   // 1) Synchronous WebGL snapshot — must happen before any await (no preserveDrawingBuffer).
   const shot = document.createElement('canvas');
   shot.width = IMG.w;
   shot.height = IMG.h;
   const sctx = shot.getContext('2d');
-  if (sctx) {
+  if (sctx && opts.shot) {
+    sctx.drawImage(opts.shot, 0, 0, IMG.w, IMG.h);
+  } else if (sctx && opts.snapshot) {
     const src = opts.snapshot();
     const sw = src.width;
     const sh = src.height;
@@ -314,7 +335,7 @@ export async function renderCard(opts: CardOptions): Promise<HTMLCanvasElement> 
   ctx.font = `600 24px ${BODY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('THIÊN HÀ MÙI  ·  DÊ NGỌC HÁI LỘC', W / 2, 88);
+  ctx.fillText(opts.stamp12 ? 'THIÊN HÀ MÙI  ·  QUẦN ĐẢO RƯỚC XUÂN' : 'THIÊN HÀ MÙI  ·  DÊ NGỌC HÁI LỘC', W / 2, 88);
 
   // scene snapshot with vignette
   ctx.save();
@@ -348,6 +369,41 @@ export async function renderCard(opts: CardOptions): Promise<HTMLCanvasElement> 
     ctx.shadowBlur = 24;
     ctx.shadowOffsetY = 8;
     ctx.drawImage(sc, sx, sy);
+    ctx.restore();
+  }
+
+  if (opts.stamp12) {
+    // strip of the twelve emblems along the bottom of the snapshot
+    const size = 66;
+    const gap = (IMG.w - 40 - size * 12) / 11;
+    ZODIAC_ORDER.forEach((id, i) => {
+      const rim = isCompanion(id) ? RELATION_INFO[ZODIAC_BY_ID[id].relationTag].rim : PALETTE.gold;
+      drawEmblem(ctx, id, IMG.x + 20 + i * (size + gap), IMG.y + IMG.h - size - 16, size, { rim });
+    });
+    // round vermilion seal
+    const sx = IMG.x + IMG.w - 112; // top-right: the blossom branch owns the top-left corner
+    const sy = IMG.y + 108;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(-0.12);
+    ctx.fillStyle = 'rgba(200, 40, 43, 0.92)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 70, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#fff3d0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 17px ${BODY}`;
+    ctx.fillText('ĐOÀN RƯỚC', 0, -26);
+    ctx.font = `800 44px ${DISPLAY}`;
+    ctx.fillText('12/12', 0, 8);
+    ctx.font = `600 15px ${BODY}`;
+    ctx.fillText('CON GIÁP', 0, 40);
     ctx.restore();
   }
 
@@ -417,21 +473,31 @@ export async function renderCard(opts: CardOptions): Promise<HTMLCanvasElement> 
   return c;
 }
 
-export async function renderCardBlob(opts: CardOptions): Promise<Blob> {
-  const canvas = await renderCard(opts);
+export async function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('Không tạo được ảnh');
   return blob;
 }
 
-export async function downloadCard(opts: CardOptions): Promise<void> {
-  const blob = await renderCardBlob(opts);
+export async function renderCardBlob(opts: CardOptions): Promise<Blob> {
+  return canvasToPng(await renderCard(opts));
+}
+
+export function cardFileName(stamp12 = false): string {
+  return stamp12 ? 'thiep-12-con-giap-dinh-mui-2027.png' : 'thiep-dinh-mui-2027.png';
+}
+
+export function downloadBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'thiep-dinh-mui-2027.png';
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export async function downloadCard(opts: CardOptions): Promise<void> {
+  downloadBlob(await renderCardBlob(opts), cardFileName(opts.stamp12));
 }
