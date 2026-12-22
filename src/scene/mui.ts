@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp } from '../core/math';
 import { lathe, taperedTube } from './geom';
 
@@ -292,6 +293,38 @@ export class Mui {
     this.stars.position.set(0, 0.68, 0);
     this.stars.visible = false;
     this.head.add(this.stars);
+    this.mergeParts();
+  }
+
+  /** Parts of one joint that share a material become one mesh: half the draw calls, same shape. */
+  private mergeParts(): void {
+    const moving = new Set<THREE.Object3D>([...this.brows, this.tongue]);
+    const joints: THREE.Object3D[] = [];
+    this.root.traverse((o) => void joints.push(o));
+    for (const j of joints) {
+      const sets = new Map<string, THREE.Mesh[]>();
+      for (const c of j.children) {
+        if (!(c instanceof THREE.Mesh) || c.children.length || moving.has(c)) continue;
+        const g = c.geometry as THREE.BufferGeometry;
+        const key = [(c.material as THREE.Material).uuid, c.castShadow, !!g.index, Object.keys(g.attributes).sort()].join();
+        sets.set(key, [...(sets.get(key) ?? []), c]);
+      }
+      for (const set of sets.values()) {
+        if (set.length < 2) continue;
+        const baked = set.map((m) => {
+          m.updateMatrix();
+          return (m.geometry as THREE.BufferGeometry).clone().applyMatrix4(m.matrix);
+        });
+        const geo = mergeGeometries(baked);
+        baked.forEach((g) => g.dispose());
+        if (!geo) continue;
+        const one = new THREE.Mesh(geo, set[0].material);
+        one.castShadow = set[0].castShadow;
+        this.disposables.push(geo);
+        j.remove(...set);
+        j.add(one);
+      }
+    }
   }
 
   /** Kick the squash-and-stretch spring (+ = flatten). */

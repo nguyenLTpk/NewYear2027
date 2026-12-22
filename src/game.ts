@@ -30,7 +30,7 @@ const NORMAL = new THREE.Vector3(Math.sin(CAL_YAW), 0, Math.cos(CAL_YAW));
 const CONTACT = CAL_POS.clone().addScaledVector(NORMAL, CAL_D / 2 + 0.12).addScaledVector(DIR, -0.98);
 const START = CONTACT.clone().addScaledVector(DIR, -0.86);
 const BACK = 1.15;
-const CHARGE_TIME = 1.45;
+export const CHARGE_TIME = 1.45;
 const HIT_LOCAL = { x: -0.42, y: -0.32 };
 export const WEAK_BELOW = 0.42;
 /** Impact photo, matches the window of the 1080 × 1350 keepsake card. */
@@ -121,6 +121,7 @@ export class Game implements Play {
   private ratio = 1;
   private slowFrames = 0;
   private frames = 0;
+  private odd = false;
   private raf = 0;
   private last = 0;
   private floor = { y: TRAY.y, x: TRAY.x, z: TRAY.z, r: TRAY.r };
@@ -825,6 +826,7 @@ export class Game implements Play {
       this.photo = 0;
       this.takePhoto();
     }
+    if (!this.renderer.shadowMap.autoUpdate) this.renderer.shadowMap.needsUpdate = this.odd = !this.odd;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -873,6 +875,8 @@ export class Game implements Play {
     this.frames++;
     if (raw > 1 / 42) this.slowFrames++;
     if (this.frames < 50) return;
+    // drawing the shadows is a third of the work on a slow CPU: refresh them every other frame there
+    if (this.slowFrames > 22) this.renderer.shadowMap.autoUpdate = false;
     if (this.slowFrames > 22 && this.ratio > 1) {
       this.ratio = Math.max(1, this.ratio - 0.35);
       this.renderer.setPixelRatio(this.ratio);

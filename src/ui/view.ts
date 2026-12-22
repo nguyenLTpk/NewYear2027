@@ -14,8 +14,6 @@ export interface ViewHooks {
   /** One of the three offered words was tapped. */
   onPick(i: number): void;
   onPhoto(): void;
-  /** The word attached to a received wish was tapped. */
-  onOpenWord(): void;
   onSaveViewed(): void;
   onSound(): void;
   /** Fraction of the screen covered by the composer. */
@@ -33,7 +31,7 @@ const HTML = `
 <p class="hint off"></p>
 <section class="result" hidden aria-live="polite">
   <div class="words"><p class="to"></p><p class="wish"></p>
-    <div class="sig"><button class="gift" data-a="open-word" type="button" hidden><canvas width="216" height="225"></canvas></button><p class="from"></p></div></div>
+    <div class="sig"><canvas class="gift" width="216" height="225" role="img" hidden></canvas><p class="from"></p></div></div>
   <div class="got" hidden><canvas class="paper" width="720" height="750" role="img"></canvas><p class="say"><b></b><span></span></p></div>
   <div class="acts">
     <p class="streak" hidden></p><p class="dare" hidden></p>
@@ -80,6 +78,8 @@ export class View {
   private attached: WrittenWord | null = null;
   private best = 0;
   private asking = false;
+  /** No 3D scene: instructions talk about the page, not about Mùi's hooves. */
+  flat = false;
   private stopBrush: (() => void) | null = null;
 
   constructor(root: HTMLElement, private hooks: ViewHooks) {
@@ -145,6 +145,7 @@ export class View {
     this.asking = words !== null;
     this.root.classList.toggle('jade', this.asking);
     if (!words) return;
+    this.q('.ask p').textContent = words.length > 1 ? 'Bạn xin chữ gì?' : 'Còn đúng một chữ, xin luôn nhé!';
     if (this.q('.ask div').textContent !== words.map((w) => w.word).join('')) this.chips('.ask div', words.map((w) => w.word), 'word');
     this.root.querySelectorAll<HTMLElement>('[data-word]').forEach((b, i) => b.setAttribute('aria-pressed', String(i === picked)));
   }
@@ -158,22 +159,24 @@ export class View {
     h.classList.remove('now');
     if (p === 'ready') {
       const s = document.createElement('small');
-      s.textContent = this.asking ? 'Cú húc thế nào, nét chữ thế ấy' : 'Thả tay khi chân Mùi chạm vạch vàng';
-      h.replaceChildren(nudge ? 'Giữ lâu hơn một chút nhé' : 'Nhấn giữ để Mùi lùi lấy đà', s);
-    } else if (p === 'charge') h.textContent = 'Lùi… lùi…';
+      if (this.flat) s.textContent = this.asking ? 'Thả lúc viền sáng để có nét đẹp nhất' : 'Lời chúc nằm ngay phía sau';
+      else s.textContent = this.asking ? 'Cú húc thế nào, nét chữ thế ấy' : 'Thả tay khi chân Mùi chạm vạch vàng';
+      const main = this.flat ? (this.asking ? 'Nhấn giữ tờ giấy đỏ' : 'Chạm để bóc tờ lịch') : 'Nhấn giữ để Mùi lùi lấy đà';
+      h.replaceChildren(nudge ? 'Giữ lâu hơn một chút nhé' : main, s);
+    } else if (p === 'charge') h.textContent = this.flat ? 'Giữ… giữ…' : 'Lùi… lùi…';
   }
 
   zone(inside: boolean): void {
     const h = this.q('.hint');
     h.classList.toggle('now', inside);
-    h.textContent = inside ? 'Thả!' : 'Coi chừng mép mâm!';
+    h.textContent = inside ? 'Thả!' : this.flat ? 'Quá tay rồi!' : 'Coi chừng mép mâm!';
   }
 
   pop(o: Outcome): void {
     const p = this.q('.pop');
     p.hidden = true;
     void p.offsetWidth;
-    p.textContent = POP[o];
+    p.textContent = this.flat ? 'Roẹt!' : POP[o];
     p.hidden = false;
   }
 
@@ -204,7 +207,7 @@ export class View {
     this.stopBrush = null;
     if (still) sheet.draw(1);
     else this.stopBrush = writeSlowly(sheet, 1.25);
-    this.q('.say b').textContent = `${st.why} nên được ${st.name}.`;
+    this.q('.say b').textContent = `${this.flat ? st.flat : st.why} nên được ${st.name}.`;
     this.q('.say span').textContent = w.word.meaning;
     this.q('.dare').hidden = true;
     this.labels('Tặng chữ này', 'Xin chữ khác', 'Lưu chữ');
@@ -219,13 +222,13 @@ export class View {
     this.q('.result .from').textContent = `${greet}\n${g.from || (personal ? 'Một người thương bạn' : 'Mùi')}`;
     this.q('.gift').hidden = !g.word;
     if (g.word) {
-      new Sheet(this.q<HTMLCanvasElement>('.gift canvas'), g.word).draw(1);
-      this.q('.gift').setAttribute('aria-label', `Xem chữ ${g.word.word.word}`);
+      new Sheet(this.q<HTMLCanvasElement>('.gift'), g.word).draw(1);
+      this.q('.gift').setAttribute('aria-label', `Chữ ${g.word.word.word}, ${STYLES[g.word.style].name}`);
     }
     const d = this.q('.dare');
     d.hidden = !g.dare;
     if (g.dare) d.textContent = `${g.from || 'Bạn mình'} đố bạn: ${g.dare} cú hoàn hảo liên tiếp!`;
-    this.labels('Nhờ Mùi chúc một người', 'Húc xin chữ', 'Lưu ảnh cú húc');
+    this.labels('Nhờ Mùi chúc một người', 'Húc xin chữ', g.word ? `Xem chữ ${g.word.word.word}` : 'Lưu ảnh cú húc');
     this.showResult(streak, false);
   }
 
@@ -469,8 +472,6 @@ export class View {
         return this.hooks.onCompose();
       case 'photo':
         return this.hooks.onPhoto();
-      case 'open-word':
-        return this.hooks.onOpenWord();
       case 'save-viewed':
         return this.hooks.onSaveViewed();
       case 'next':

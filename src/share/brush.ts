@@ -44,11 +44,11 @@ const MARKS: Record<string, readonly P[]> = {
   acute: [[0.24, 1.78], [0.08, 1.52], [-0.06, 1.3]],
   grave: [[-0.26, 1.78], [-0.08, 1.54], [0.08, 1.3]],
   hook: [[-0.12, 1.66], [0.06, 1.8], [0.17, 1.62], [0.02, 1.46], [0.02, 1.32]],
-  tilde: [[-0.36, 1.38], [-0.18, 1.62], [0.06, 1.46], [0.24, 1.42], [0.4, 1.66]],
+  tilde: [[-0.38, 1.36], [-0.2, 1.64], [0.04, 1.48], [0.24, 1.4], [0.42, 1.7]],
   hat: [[-0.3, 1.2], [-0.02, 1.52], [0.06, 1.5], [0.32, 1.2]],
   horn: [[0.3, 0.92], [0.52, 1.02], [0.62, 1.22], [0.54, 1.38]],
-  dot: [[-0.05, -0.34], [0.05, -0.46]],
-  tittle: [[-0.05, 1.5], [0.05, 1.38]],
+  dot: [[-0.015, -0.38], [0.015, -0.42]],
+  tittle: [[-0.015, 1.46], [0.015, 1.42]],
 };
 
 /** Letter by letter spelling of the twelve words: [glyph, …marks]. */
@@ -123,6 +123,7 @@ function write(w: WrittenWord, W: number, H: number): Dab[] {
   const hand = HANDS[w.style];
   const rnd = mulberry32(w.word.id.length * 977 + w.word.id.charCodeAt(0) * 31 + w.word.id.charCodeAt(1));
   const strokes: P[][] = [];
+  const tones = new Set<P[]>();
   let x = 0;
   const spell = SPELL[w.word.id];
   spell.forEach(([g, ...marks]) => {
@@ -136,7 +137,9 @@ function write(w: WrittenWord, W: number, H: number): Dab[] {
       const onHat = up && marks.includes('hat');
       const dx = !up ? 0 : !onHat ? 0.2 : name === 'grave' ? 0.42 : 0.02;
       const dy = !up ? 0 : !onHat ? -0.08 : name === 'grave' ? 0.1 : 0.4;
-      strokes.push(MARKS[name].map(([px, py]) => [px + c + dx, py + drop + dy] as P));
+      const mark = MARKS[name].map(([px, py]) => [px + c + dx, py + drop + dy] as P);
+      if (name !== 'horn') tones.add(mark);
+      strokes.push(mark);
     }
     x += gl.w;
   });
@@ -182,16 +185,18 @@ function write(w: WrittenWord, W: number, H: number): Dab[] {
       if (len < 0.75) goal = lerp(hand.thin, hand.thick, 0.72) * (1 - t * 0.45); // tone marks
       if (hand.flourish && si === last) goal = hand.thick * lerp(0.95, 0.3, t);
       r = lerp(r, goal, 0.22);
-      if (len < 0.25) r = hand.thick * 0.72; // dots
+      if (len < 0.25) r = Math.max(hand.thick * 0.8, 0.082); // dots, round in every hand
       const lift = len < 0.25 ? 1 : clamp((1 - t) * len * (hand.dry > 0.6 ? 1.6 : 3.2), 0, 1);
-      const press = clamp(0.62 + t * len * 4, 0, 1);
+      const press = len < 0.25 ? 1 : clamp(0.62 + t * len * 4, 0, 1);
       let w2 = r * press * lerp(0.16, 1, Math.sqrt(lift));
       let [px, py] = pts[i];
-      if (hand.shake) {
+      // Vietnamese lives on its tone marks: the hand may tremble, the marks stay legible
+      const shake = tones.has(s) ? 0 : hand.shake;
+      if (shake) {
         const q = (si * 37 + i) * 0.105 + phase;
-        px += (Math.sin(q * 2.1) + Math.sin(q * 5.3 + 1) * 0.6) * hand.shake * 0.62;
-        py += (Math.sin(q * 2.7 + 2) + Math.sin(q * 6.1) * 0.5) * hand.shake * 0.62;
-        w2 *= 1 + Math.sin(q * 3.3) * hand.shake * 5;
+        px += (Math.sin(q * 2.1) + Math.sin(q * 5.3 + 1) * 0.6) * shake * 0.62;
+        py += (Math.sin(q * 2.7 + 2) + Math.sin(q * 6.1) * 0.5) * shake * 0.62;
+        w2 *= 1 + Math.sin(q * 3.3) * shake * 5;
       }
       const ux = px + py * hand.slant - cx;
       const uy = -(py - cy);
@@ -205,6 +210,7 @@ function write(w: WrittenWord, W: number, H: number): Dab[] {
   });
   return dabs;
 }
+// (drips were tried for the shaky hand and removed: under a letter they read as dấu nặng)
 
 function drawPaper(g: CanvasRenderingContext2D, W: number, H: number, seed: number): void {
   const rnd = mulberry32(seed);
@@ -324,26 +330,18 @@ export class Sheet {
     const r = this.rnd;
     g.fillStyle = INK;
     if (this.w.style === 'over') {
-      for (let i = 0; i < 46; i++) {
+      // fine spray only: a fat drop above or below a letter would read as a tone mark
+      for (let i = 0; i < 64; i++) {
         const d = this.dabs[Math.floor(r() * this.dabs.length)];
         const a = r() * Math.PI * 2;
         const far = W * (0.02 + r() * r() * 0.2);
-        const s = W * (0.003 + r() * r() * 0.016);
+        const s = W * (0.0025 + r() * r() * 0.0065);
         g.beginPath();
         g.ellipse(d.x + Math.cos(a) * far, d.y + Math.sin(a) * far, s * (1 + r()), s, a, 0, Math.PI * 2);
         g.fill();
       }
       // Mùi walked across it
-      for (let i = 0; i < 4; i++) hoof(g, W * (0.42 + i * 0.115), H - W * (0.17 + i * 0.035) + (i % 2 ? -1 : 1) * W * 0.05, W * 0.085, 1.2 + (r() - 0.5) * 0.35);
-    } else if (this.w.style === 'weak') {
-      // two shy drips where the brush rested too long
-      for (const k of [0.32, 0.7]) {
-        const d = this.dabs[Math.floor(this.dabs.length * k)];
-        g.beginPath();
-        g.ellipse(d.x, d.y + W * 0.035, W * 0.006, W * 0.034, 0, 0, Math.PI * 2);
-        g.arc(d.x, d.y + W * 0.068, W * 0.011, 0, Math.PI * 2);
-        g.fill();
-      }
+      for (let i = 0; i < 4; i++) hoof(g, W * (0.42 + i * 0.115), H - W * (0.145 + i * 0.018) + (i % 2 ? -1 : 1) * W * 0.042, W * 0.075, 1.35 + (r() - 0.5) * 0.35);
     } else if (this.w.style === 'perfect') {
       for (let i = 0; i < 9; i++) {
         const d = this.dabs[this.dabs.length - 1 - Math.floor(r() * this.dabs.length * 0.12)];

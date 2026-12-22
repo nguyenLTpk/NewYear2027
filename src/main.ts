@@ -113,6 +113,7 @@ const hooks: GameHooks = {
       card = later(900).then(() => toPng(drawCard(shot, g)));
       view.setPhotoReady(true);
     }
+    if (current.word) view.setPhotoReady(true);
   },
   onPhoto(c) {
     photo = c;
@@ -146,8 +147,7 @@ const view = new View(document.getElementById('ui') as HTMLElement, {
     paint();
     view.setPhase(play.phase);
   },
-  onPhoto: () => void savePhoto(),
-  onOpenWord: () => void openWord(),
+  onPhoto: () => void (round === 'old' && current.word ? openWord() : savePhoto()),
   onSaveViewed() {
     if (viewed) void saveFile(viewed);
   },
@@ -169,6 +169,7 @@ function createPlay(): Play {
     return new Game(canvas, audio, hooks);
   } catch {
     canvas.remove();
+    view.flat = true;
     return new FlatPlay(hooks);
   }
 }
@@ -193,6 +194,7 @@ function nextRound(): void {
   play.setStreak(streak);
   play.again();
   paint();
+  view.setPhase(play.phase);
 }
 
 /** Calendar text + first line for whatever is current. */
@@ -300,6 +302,7 @@ function drop(): void {
   play.cancel();
 }
 
+view.setPhase(play.phase);
 const surface = canvas.isConnected ? canvas : (document.querySelector('.flat') as HTMLElement);
 surface.addEventListener('pointerdown', (e) => {
   if (finger !== -1 || (e.pointerType === 'mouse' && e.button !== 0)) return;

@@ -32,7 +32,9 @@ kiểm trước bằng `scripts/qa.py`. **[B]** là bắt buộc. Kích thước
 ## Phần 4. Chơi tiếp sau cú húc đầu
 1. **[B]** Trước lời chúc đầu tiên không xuất hiện gì về xin chữ, chuỗi hay thách đố. Các tiêu chí phần 1–3 vẫn giữ nguyên.
 2. **[B]** Húc xin chữ: chọn một trong ba chữ, bốn kết quả ra bốn kiểu nét khác nhau rõ rệt và có câu nói rõ vì sao.
-3. **[B]** 12 chữ viết đúng dấu tiếng Việt ở cả bốn kiểu nét. Chưa xin đủ 12 chữ thì không lặp lại.
+   Không có WebGL vẫn chọn được chữ, và lúc thả tay vẫn quyết định nét chữ.
+3. **[B]** 12 chữ viết đúng dấu tiếng Việt ở cả bốn kiểu nét. Chưa xin đủ 12 chữ thì không lặp lại
+   (hai lượt cuối chỉ còn 2 rồi 1 chữ để chọn).
 4. **[B]** Chữ lưu được thành PNG 1080×1350, gửi kèm được lời chúc, người nhận thấy đúng chữ và kiểu nét đó.
 5. **[B]** Chúc đúng người: sáu nhóm, mỗi nhóm ít nhất 5 gợi ý, tổng khoảng 30, theo đúng quy tắc nội dung. Đổi nhóm không xóa chữ tự viết.
 6. **[B]** Đố bạn: mặc định tắt, không có với ông bà, bố mẹ, thầy cô; người nhận chỉ thấy sau lời chúc.

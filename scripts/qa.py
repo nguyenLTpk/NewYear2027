@@ -386,12 +386,16 @@ def word(b):
     g = page(b)
     finish(g)
     got = []
+    counts = []
     for i in range(12):
         g.evaluate("document.querySelector('[data-a=again]').click()")
         g.evaluate("__mui.game.step(700)")
+        offer = g.evaluate("[...document.querySelectorAll('[data-word]')].map(b=>b.textContent)")
+        g.evaluate("document.querySelectorAll('[data-word]')[document.querySelectorAll('[data-word]').length-1].click()")
+        counts.append(len(offer))
         play(g, "good")
         got.append(g.evaluate("__mui.written.word.id"))
-    check("no word repeats until all twelve were asked for", len(set(got)) == 12, got)
+    check("no word repeats until all twelve were asked for", len(set(got)) == 12 and counts == [3] * 10 + [2, 1], [got, counts])
     g.evaluate("document.querySelector('[data-a=again]').click()")
     check("a thirteenth round still offers three words", g.evaluate("document.querySelectorAll('[data-word]').length") == 3)
     g.context.close()
@@ -427,10 +431,11 @@ def word(b):
     k = page(b, query="?" + g.evaluate("sent.url").split("?")[1])
     finish(k)
     check("the recipient gets the same word with the wish", k.is_visible(".gift") and wd in k.get_attribute(".gift", "aria-label"), k.get_attribute(".gift", "aria-label"))
-    k.click(".gift")
+    check("still only three buttons on the result", k.evaluate("[...document.querySelectorAll('.result button')].filter(b=>b.checkVisibility()).length") == 3 and wd in k.inner_text("[data-a=photo]"), k.inner_text(".acts").replace("\n", " | "))
+    k.click("[data-a=photo]")
     k.wait_for_selector(".viewer img[src]")
     k.wait_for_timeout(200)
-    check("tapping it opens the word full size", k.evaluate("document.querySelector('.viewer img').naturalWidth") == 1080)
+    check("the third button opens the word full size", k.evaluate("document.querySelector('.viewer img').naturalWidth") == 1080)
     k.click("[data-a=unphoto]")
     check("the viewer closes", not k.is_visible(".viewer") and not k.logs, k.logs[:2] or "")
     k.context.close()
@@ -443,7 +448,7 @@ def word(b):
     data = json.loads(base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)))
     check("a removed word is not sent", len(data) == 5, data)
     g.context.close()
-    for extra in (["zzz-p", 3000], [5, "x"], ["an-q"], ["", 1]):
+    for extra in (["zzz-p", 3000], [5, "x"], ["an-q"], ["", 1], ["an-p-fake"], ["an-p "], ["AN-p"]):
         g = page(b, query=link("Minh", "Lan", "Nỗi buồn cũ", "Vui nhé", *extra))
         finish(g)
         check(f"forged extras {extra} are ignored", not g.is_visible(".gift") and not g.is_visible(".dare") and g.inner_text(".result .wish") == "Vui nhé" and not g.logs)
@@ -603,6 +608,31 @@ def fallback(b):
     g.click("[data-a=copy]")
     g.wait_for_selector(".sent:not([hidden])")
     check("no WebGL: a wish can be sent", "?m=" in g.input_value(".url"))
+    g.click("[data-a=close]")
+    g.tap(".flat")
+    g.wait_for_selector(".result .wish")
+    seen = {}
+    for want, hold in (("weak", 350), ("good", 800), ("perfect", None), ("over", 1800)):
+        g.click("[data-a=again]")
+        g.wait_for_timeout(700)
+        n = g.evaluate("[...document.querySelectorAll('[data-word]')].filter(b=>b.checkVisibility({visibilityProperty:true})).length")
+        hint = g.inner_text(".hint")
+        g.click("[data-word='1']")
+        w = g.inner_text("[data-word='1']")
+        ok = n == 3 and "Mùi" not in hint and w in g.text_content(".flat")
+        x = g.evaluate("(()=>{const r=document.querySelector('.flat').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+        g.mouse.move(*x)
+        g.mouse.down()
+        if hold is None:
+            g.wait_for_function("document.querySelector('.flat').classList.contains('now')", timeout=3000)
+        else:
+            g.wait_for_timeout(hold)
+        g.mouse.up()
+        g.wait_for_selector(".got .paper", timeout=3000)
+        g.wait_for_timeout(1300)
+        seen[want] = g.inner_text(".say b")
+        check(f"no WebGL: choose, hold, release gives the '{want}' hand", ok and {"weak": "run run", "good": "vững vàng", "perfect": "bay bổng", "over": "móng dê"}[want] in seen[want] and w in g.get_attribute(".paper", "aria-label"), seen[want])
+    check("no WebGL: no errors in the word rounds", not errs, errs)
     c.close()
     jitter = {}
     for mode in ("no-preference", "reduce"):

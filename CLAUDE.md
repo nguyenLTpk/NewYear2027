@@ -57,4 +57,7 @@ The previous product (zodiac archipelago) is preserved on branch `quan-dao-ruoc-
 - The keepsake photo renders on the main canvas and is painted over in the same task. Resizing the canvas cost +350 MB of
   GPU memory; an off-screen target needs a second set of programs (0.8 s stall at 4× CPU throttle).
 - `warmUp()` compiles shards and confetti before the first frame; keep new materials visible there.
-- Pixel ratio is capped at 2 and drops automatically on slow frames.
+- Pixel ratio is capped at 2 and drops automatically on slow frames; slow devices also refresh shadows every other frame.
+- `Mui.mergeParts()` joins static parts per joint and material. Parts that move on their own go into its `moving` set.
+- Vietnamese comes first in `brush.ts`: tone marks never shake, no drips and no fat drops near letters (they read as marks).
+- Speed depends heavily on power mode. Compare against another commit in the same minute before calling it a regression.

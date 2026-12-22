@@ -95,7 +95,7 @@ export function drawWord(w: WrittenWord): HTMLCanvasElement {
   g.fillStyle = '#ffedbd';
   const m = fit(g, w.word.meaning, 700, W * 0.78, 120, 44, 30);
   g.font = `700 ${m.size}px ${FONT}`;
-  m.lines.forEach((l, i) => g.fillText(l, W / 2, H * 0.755 + i * m.size * 1.3));
+  m.lines.forEach((l, i) => g.fillText(l, W / 2, H * 0.74 + i * m.size * 1.3));
   g.textAlign = 'left';
   g.font = `600 27px ${FONT}`;
   g.fillStyle = '#ffdf8e';

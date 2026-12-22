@@ -24,12 +24,12 @@ export const WORDS: readonly Word[] = [
 
 export const wordById = (id: string): Word | undefined => WORDS.find((w) => w.id === id);
 
-/** The hit writes the word: how it looks, and why. */
-export const STYLES: Record<Outcome, { code: string; name: string; why: string }> = {
-  perfect: { code: 'p', name: 'nét bay bổng', why: 'Húc trúng vạch vàng' },
-  good: { code: 'g', name: 'nét vững vàng', why: 'Húc chắc tay' },
-  weak: { code: 'w', name: 'nét run run', why: 'Húc hơi hụt' },
-  over: { code: 'o', name: 'nét lem móng dê', why: 'Trượt chân mất rồi' },
+/** The hit writes the word: how it looks, and why (`flat`: the same reason on the page without 3D). */
+export const STYLES: Record<Outcome, { code: string; name: string; why: string; flat: string }> = {
+  perfect: { code: 'p', name: 'nét bay bổng', why: 'Húc trúng vạch vàng', flat: 'Thả đúng lúc viền sáng' },
+  good: { code: 'g', name: 'nét vững vàng', why: 'Húc chắc tay', flat: 'Thả gần đúng lúc' },
+  weak: { code: 'w', name: 'nét run run', why: 'Húc hơi hụt', flat: 'Thả hơi sớm' },
+  over: { code: 'o', name: 'nét lem móng dê', why: 'Trượt chân mất rồi', flat: 'Giữ quá lâu' },
 };
 
 export interface WrittenWord {
@@ -41,16 +41,17 @@ export const encodeWord = (w: WrittenWord): string => `${w.word.id}-${STYLES[w.s
 
 export function decodeWord(v: unknown): WrittenWord | null {
   if (typeof v !== 'string') return null;
-  const [id, code] = v.split('-');
+  const m = /^([a-z]+)-([pgwo])$/.exec(v);
+  if (!m) return null;
+  const [, id, code] = m;
   const word = wordById(id);
   const style = (Object.keys(STYLES) as Outcome[]).find((k) => STYLES[k].code === code);
   return word && style ? { word, style } : null;
 }
 
-/** Three words to choose from: ones never asked for come first. */
+/** Up to three words to choose from. While some were never asked for, only those are offered (the last rounds offer fewer). */
 export function offerWords(seen: readonly string[], rand: () => number = Math.random): Word[] {
   const mix = (l: Word[]) => l.map((w) => ({ w, k: rand() })).sort((a, b) => a.k - b.k).map((x) => x.w);
-  const fresh = mix(WORDS.filter((w) => !seen.includes(w.id)));
-  const rest = mix(WORDS.filter((w) => seen.includes(w.id)));
-  return [...fresh, ...rest].slice(0, 3);
+  const fresh = WORDS.filter((w) => !seen.includes(w.id));
+  return mix(fresh.length ? fresh : [...WORDS]).slice(0, 3);
 }
