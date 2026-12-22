@@ -1,4 +1,6 @@
 import { FONT } from '../core/font';
+import { STYLES, type WrittenWord } from '../data/words';
+import { Sheet } from './brush';
 import { graphemes, type Gift } from './gift';
 
 const W = 1080;
@@ -78,6 +80,26 @@ export function drawCard(photo: HTMLCanvasElement, gift: Gift): HTMLCanvasElemen
   g.fillStyle = red;
   g.textAlign = 'right';
   g.fillText('Mùi Húc Bay 2027', W - 64, H - 38);
+  return c;
+}
+
+/** 1080 × 1350 picture of a word, ready to print or send. */
+export function drawWord(w: WrittenWord): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  new Sheet(c, w).draw(1);
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = '#ffedbd';
+  const m = fit(g, w.word.meaning, 700, W * 0.78, 120, 44, 30);
+  g.font = `700 ${m.size}px ${FONT}`;
+  m.lines.forEach((l, i) => g.fillText(l, W / 2, H * 0.755 + i * m.size * 1.3));
+  g.textAlign = 'left';
+  g.font = `600 27px ${FONT}`;
+  g.fillStyle = '#ffdf8e';
+  g.fillText(`Mùi viết, ${STYLES[w.style].name}`, W * 0.1, H - W * 0.17);
   return c;
 }
 

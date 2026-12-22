@@ -1,9 +1,15 @@
+import { decodeWord, encodeWord, type WrittenWord } from '../data/words';
+
 /** What a link carries: something to leave behind, and the wish it turns into. */
 export interface Gift {
   from: string;
   to: string;
   leave: string;
   wish: string;
+  /** A calligraphy word Mùi wrote for the sender. */
+  word?: WrittenWord | null;
+  /** Friendly challenge: the sender's run of perfect hits. */
+  dare?: number;
 }
 
 export const LIMITS = { name: 24, leave: 24, wish: 120 } as const;
@@ -59,7 +65,10 @@ export function cleanText(v: unknown, max: number): string {
 }
 
 export function encodeGift(g: Gift): string {
-  const data = [2, cleanText(g.from, LIMITS.name), cleanText(g.to, LIMITS.name), cleanText(g.leave, LIMITS.leave), cleanText(g.wish, LIMITS.wish)];
+  const data: unknown[] = [2, cleanText(g.from, LIMITS.name), cleanText(g.to, LIMITS.name), cleanText(g.leave, LIMITS.leave), cleanText(g.wish, LIMITS.wish)];
+  // newer fields go at the end, so links from any version stay readable
+  if (g.word || g.dare) data.push(g.word ? encodeWord(g.word) : '');
+  if (g.dare) data.push(g.dare);
   return toBase64Url(new TextEncoder().encode(JSON.stringify(data)));
 }
 
@@ -76,6 +85,8 @@ export function decodeGift(code: string | null): Gift | null {
   const d = parse(code);
   if (!Array.isArray(d) || d[0] !== 2) return null;
   const g: Gift = { from: cleanText(d[1], LIMITS.name), to: cleanText(d[2], LIMITS.name), leave: cleanText(d[3], LIMITS.leave), wish: cleanText(d[4], LIMITS.wish) };
+  g.word = decodeWord(d[5]);
+  if (Number.isInteger(d[6]) && (d[6] as number) >= 2 && (d[6] as number) <= 99) g.dare = d[6] as number;
   return g.leave && g.wish ? g : null;
 }
 

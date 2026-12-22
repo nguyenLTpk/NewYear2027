@@ -114,6 +114,13 @@ export function makeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
 
 const lin = (hex: string) => ({ value: new THREE.Color(hex) });
 
+/** `old`: last night of the old year. `word`: jade festival night, when people come to ask for a word. */
+export type Scenery = 'old' | 'word';
+const NIGHTS: Record<Scenery, { sky: readonly string[]; hemi: string; ground: string; rim: string }> = {
+  old: { sky: ['#171447', '#3c2f7d', '#a2568f', '#f3d9b0', '#4a3a86', '#231d57', '#b08ad0'], hemi: '#8f9bff', ground: '#6b2a55', rim: '#7fa0ff' },
+  word: { sky: ['#04312f', '#0b5a52', '#4f9a78', '#ffd98a', '#0f6a5c', '#063b38', '#7fd0ae'], hemi: '#a9f0dc', ground: '#6b2a35', rim: '#ffd98a' },
+};
+
 /** Poster-like backdrop, lacquer tray, lights. `setDawn` moves the whole stage from the last night to the first morning. */
 export class Stage {
   readonly group = new THREE.Group();
@@ -220,14 +227,24 @@ export class Stage {
     this.u.uWipe.value = radius;
   }
 
+  private scenery: Scenery = 'old';
+
+  /** Swaps the night palette; call it while the day still covers the screen. */
+  setScenery(s: Scenery): void {
+    this.scenery = s;
+    const u = this.u;
+    [u.uN0, u.uN1, u.uN2, u.uNDisc, u.uNC0, u.uNC1, u.uNLine].forEach((x, i) => x.value.set(NIGHTS[s].sky[i]));
+  }
+
   /** 0 = last night of the old year, 1 = first morning. */
   setDawn(k: number): void {
-    this.hemi.color.set('#8f9bff').lerp(tmpC.set('#fff6e0'), k);
-    this.hemi.groundColor.set('#6b2a55').lerp(tmpC.set('#ffb27a'), k);
+    const n = NIGHTS[this.scenery];
+    this.hemi.color.set(n.hemi).lerp(tmpC.set('#fff6e0'), k);
+    this.hemi.groundColor.set(n.ground).lerp(tmpC.set('#ffb27a'), k);
     this.hemi.intensity = 1.7 + k * 0.4;
     this.key.color.set('#ffe2b8').lerp(tmpC.set('#fff2d8'), k);
     this.key.intensity = 2.5 + k * 0.5;
-    this.rim.color.set('#7fa0ff').lerp(tmpC.set('#ffc46b'), k);
+    this.rim.color.set(n.rim).lerp(tmpC.set('#ffc46b'), k);
   }
 
   update(time: number): void {

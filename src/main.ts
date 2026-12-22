@@ -2,25 +2,59 @@ import './style.css';
 import { AudioEngine } from './core/audio';
 import { fontsReady } from './core/font';
 import { seasonAt } from './core/season';
-import { TOPICS } from './data/topics';
+import { TOPICS, topicsFor } from './data/topics';
+import { WORDS, offerWords, type Word, type WrittenWord } from './data/words';
 import { FlatPlay, type Play } from './flat';
 import { Game, type GameHooks } from './game';
-import { download, drawCard, toPng } from './share/card';
+import { download, drawCard, drawWord, toPng } from './share/card';
 import { readGift, shareNative, type Gift } from './share/gift';
 import { View } from './ui/view';
 
 const SOUND_KEY = 'mui.sound';
+const SEEN_KEY = 'mui.words';
+const BEST_KEY = 'mui.best';
+const VISIT_KEY = 'mui.visits';
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const audio = new AudioEngine();
+
+/** Small numbers and lists that survive a visit; every read has a default, private mode included. */
+function recall(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+function remember(key: string, v: string | number): void {
+  try {
+    localStorage.setItem(key, String(v));
+  } catch {
+    /* private mode */
+  }
+}
 
 /* ── what is on the calendar right now ── */
 
 const received = readGift(window.location.search);
 let personal = received !== null;
-let topic = 0;
-const fromMui = (i: number): Gift => ({ from: '', to: '', leave: TOPICS[i].leave, wish: TOPICS[i].wish });
-let current: Gift = received ?? fromMui(0);
+// someone who comes back without a link finds another page on the calendar
+const visits = Number(recall(VISIT_KEY)) || 0;
+remember(VISIT_KEY, visits + 1);
+const own = topicsFor('all');
+const today = own[visits % own.length] ?? TOPICS[0];
+let current: Gift = received ?? { from: '', to: '', leave: today.leave, wish: today.wish };
+
+/** `old`: break the calendar, get the wish. `word`: break the red paper, get a word written by the hit. */
+let round: 'old' | 'word' = 'old';
+let offers: Word[] = [];
+let picked = 0;
+let written: WrittenWord | null = null;
+let seen = recall(SEEN_KEY).split(',').filter((id) => WORDS.some((w) => w.id === id));
+
 let streak = 0;
+let best = Math.min(99, Math.max(0, Math.floor(Number(recall(BEST_KEY)) || 0)));
+/** The sender's challenge, until it is beaten. */
+let target = received?.dare ?? 0;
 let nudges = 0;
 let photo: HTMLCanvasElement | null = null;
 let card: Promise<Blob | null> | null = null;
@@ -37,21 +71,46 @@ try {
   /* private mode */
 }
 
+const later = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
 const hooks: GameHooks = {
   onPhase: (p) => view.setPhase(p),
   onZone: (inside) => view.zone(inside),
   onBreak(o) {
     streak = o === 'perfect' ? streak + 1 : 0;
+    if (streak > best) {
+      best = streak;
+      remember(BEST_KEY, best);
+      view.setBest(best);
+    }
+    if (round === 'word') {
+      const word = offers[picked];
+      written = { word, style: o };
+      seen = [...seen.filter((id) => id !== word.id), word.id];
+      remember(SEEN_KEY, seen.join(','));
+    }
     view.pop(o);
   },
   onDawn() {
     audio.setMood('newyear');
     if (view.composing) return;
+    if (target && streak > target) {
+      view.toast(`Bạn đã vượt chuỗi ${target} cú hoàn hảo của ${received?.from || 'bạn mình'}!`);
+      target = 0;
+    }
+    if (round === 'word' && written) {
+      const w = written;
+      view.showWord(w, streak, play.reduced);
+      if (!play.reduced) audio.brush(1.2);
+      card = later(1500).then(() => toPng(drawWord(w)));
+      view.setPhotoReady(true);
+      return;
+    }
     view.showWish(current, seasonAt(clock()).greet, streak, personal);
     if (photo) {
       const shot = photo;
       const g = current;
-      card = new Promise<void>((r) => window.setTimeout(r, 900)).then(() => toPng(drawCard(shot, g)));
+      card = later(900).then(() => toPng(drawCard(shot, g)));
       view.setPhotoReady(true);
     }
   },
@@ -62,17 +121,23 @@ const hooks: GameHooks = {
 
 const view = new View(document.getElementById('ui') as HTMLElement, {
   onAgain() {
-    topic = (topic + 1) % TOPICS.length;
-    if (TOPICS[topic].leave === current.leave) topic = (topic + 1) % TOPICS.length;
-    current = fromMui(topic);
-    personal = false;
+    round = 'word';
+    offers = offerWords(seen);
+    picked = 0;
     nextRound();
+  },
+  onPick(i) {
+    if (play.phase !== 'ready' && play.phase !== 'drop') return;
+    picked = i;
+    paint();
   },
   onCompose() {
+    const w = round === 'word' ? written : null;
+    round = 'old';
     nextRound();
-    view.openCompose();
+    view.openCompose(w);
   },
-  onDraft: (g) => play.setText(g.leave, seasonAt(clock()).header),
+  onDraft: (g) => play.setText(g.leave, seasonAt(clock()).header, 'old'),
   onCloseCompose(g) {
     if (g) {
       current = g;
@@ -82,6 +147,10 @@ const view = new View(document.getElementById('ui') as HTMLElement, {
     view.setPhase(play.phase);
   },
   onPhoto: () => void savePhoto(),
+  onOpenWord: () => void openWord(),
+  onSaveViewed() {
+    if (viewed) void saveFile(viewed);
+  },
   onSound() {
     soundOn = !soundOn;
     try {
@@ -107,6 +176,7 @@ function createPlay(): Play {
 setLead();
 view.setPhase('ready');
 applySound();
+view.setBest(best);
 view.setPhotoReady(false);
 await new Promise<void>((r) => requestAnimationFrame(() => window.setTimeout(r, 0)));
 
@@ -118,6 +188,7 @@ function nextRound(): void {
   view.setPhotoReady(false);
   photo = null;
   card = null;
+  written = null;
   audio.setMood('night');
   play.setStreak(streak);
   play.again();
@@ -126,7 +197,13 @@ function nextRound(): void {
 
 /** Calendar text + first line for whatever is current. */
 function paint(): void {
-  play.setText(current.leave, seasonAt(clock()).header);
+  if (round === 'word') {
+    play.setText(offers[picked].word, 'XIN CHỮ', 'word');
+    view.setAsk(offers, picked);
+    return;
+  }
+  play.setText(current.leave, seasonAt(clock()).header, 'old');
+  view.setAsk(null);
   setLead();
 }
 
@@ -166,13 +243,31 @@ const IN_APP = /FBAN|FBAV|Instagram|Zalo|Messenger|Line\//i.test(navigator.userA
 async function savePhoto(): Promise<void> {
   const blob = await card;
   if (!blob) return view.toast('Chưa lấy được ảnh. Húc thêm cú nữa nhé!');
-  const file = new File([blob], 'mui-huc-bay-2027.png', { type: 'image/png' });
-  const r = await shareNative({ files: [file] });
+  await saveFile({ blob, name: written ? `chu-${written.word.id}-dinh-mui-2027.png` : 'mui-huc-bay-2027.png' });
+}
+
+interface Picture {
+  blob: Blob;
+  name: string;
+}
+let viewed: Picture | null = null;
+
+async function saveFile(p: Picture): Promise<void> {
+  const r = await shareNative({ files: [new File([p.blob], p.name, { type: 'image/png' })] });
   if (r !== 'unsupported') return;
   // in-app browsers block downloads: show the picture so it can be saved with a long press
-  if (IN_APP) return view.showPhoto(URL.createObjectURL(blob));
-  download(blob, file.name);
-  view.toast('Đã lưu ảnh cú húc.');
+  if (IN_APP) return view.showPhoto(URL.createObjectURL(p.blob), false);
+  download(p.blob, p.name);
+  view.toast('Đã lưu ảnh.');
+}
+
+/** The word that came with a wish, full size. */
+async function openWord(): Promise<void> {
+  const w = current.word;
+  const blob = w && (await toPng(drawWord(w)));
+  if (!w || !blob) return;
+  viewed = { blob, name: `chu-${w.word.id}-dinh-mui-2027.png` };
+  view.showPhoto(URL.createObjectURL(blob), !IN_APP);
 }
 
 /* ── input: one finger, the mouse or the space bar ── */
@@ -268,5 +363,5 @@ if (play instanceof Game) {
 window.setInterval(followCalendar, 1000);
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { __mui: { game: play, audio, view, get photo() { return photo; }, get card() { return card; }, get streak() { return streak; } } });
+  Object.assign(window, { __mui: { game: play, audio, view, get photo() { return photo; }, get card() { return card; }, get streak() { return streak; }, get written() { return written; }, get best() { return best; } } });
 }

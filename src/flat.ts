@@ -1,4 +1,5 @@
 import type { GameHooks, Outcome, Phase } from './game';
+import type { Scenery } from './scene/stage';
 
 /** What the page needs from either the 3D game or the flat stand-in. */
 export interface Play {
@@ -6,7 +7,7 @@ export interface Play {
   readonly outcome: Outcome;
   reduced: boolean;
   sheet: number;
-  setText(text: string, header: string): void;
+  setText(text: string, header: string, kind: Scenery): void;
   setStreak(n: number): void;
   press(): void;
   release(): void;
@@ -33,7 +34,8 @@ export class FlatPlay implements Play {
     document.body.classList.add('no3d');
   }
 
-  setText(text: string, header: string): void {
+  setText(text: string, header: string, kind: Scenery): void {
+    this.el.classList.toggle('word', kind === 'word');
     this.h.textContent = header;
     this.t.textContent = text || '…';
   }

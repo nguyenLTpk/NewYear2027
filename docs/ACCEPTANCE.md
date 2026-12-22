@@ -29,6 +29,17 @@ kiểm trước bằng `scripts/qa.py`. **[B]** là bắt buộc. Kích thước
 5. **[B]** Bản build: chơi được ≤ 5 giây với mạng 10 Mbps và CPU chậm 4 lần.
 6. **[B]** Ảnh OG 1200×630 và tài liệu cập nhật.
 
+## Phần 4. Chơi tiếp sau cú húc đầu
+1. **[B]** Trước lời chúc đầu tiên không xuất hiện gì về xin chữ, chuỗi hay thách đố. Các tiêu chí phần 1–3 vẫn giữ nguyên.
+2. **[B]** Húc xin chữ: chọn một trong ba chữ, bốn kết quả ra bốn kiểu nét khác nhau rõ rệt và có câu nói rõ vì sao.
+3. **[B]** 12 chữ viết đúng dấu tiếng Việt ở cả bốn kiểu nét. Chưa xin đủ 12 chữ thì không lặp lại.
+4. **[B]** Chữ lưu được thành PNG 1080×1350, gửi kèm được lời chúc, người nhận thấy đúng chữ và kiểu nét đó.
+5. **[B]** Chúc đúng người: sáu nhóm, mỗi nhóm ít nhất 5 gợi ý, tổng khoảng 30, theo đúng quy tắc nội dung. Đổi nhóm không xóa chữ tự viết.
+6. **[B]** Đố bạn: mặc định tắt, không có với ông bà, bố mẹ, thầy cô; người nhận chỉ thấy sau lời chúc.
+7. **[B]** Link cũ vẫn mở được; phần thêm bị giả mạo thì bỏ qua.
+8. Mỗi màn kết quả tối đa ba nút.
+
 ## Chỉ chủ dự án kiểm được (cần thiết bị, hosting, người thật)
 - Máy Android tầm trung thật; link thật mở trong Zalo và Messenger.
 - 10 người mới dùng thử: ít nhất 8 tự húc được, 5 tự chơi lại.
+- 5 người chơi tự do: ít nhất 3 tự xin chữ thứ hai, 2 lưu hoặc gửi chữ; hỏi xem họ nghĩ điều gì quyết định nét chữ.

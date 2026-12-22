@@ -38,11 +38,14 @@ const FRAG = /* glsl */ `
 varying vec3 vCol;
 varying vec2 vP;
 varying float vKind, vLit;
+uniform float uWord;
 void main() {
   vec3 col = vCol;
   if (vKind < 0.5) {
     col = vP.y > 0.5 ? vec3(0.66, 0.03, 0.02) : vec3(0.95, 0.82, 0.56);
     if (abs(abs(vP.x) - 0.27) < 0.13 && vP.y < 0.2 && vP.y > -0.6) col = vec3(0.03, 0.015, 0.06);
+    // word rounds throw red paper and drops of ink instead of calendar pages
+    if (uWord > 0.5) col = fract(vCol.r * 7.3 + vCol.g * 3.1) > 0.5 ? vec3(0.62, 0.02, 0.012) : vec3(0.012, 0.004, 0.008);
   } else if (vKind < 1.5) {
     float r = length(vec2(vP.x * (1.25 + 0.45 * vP.y), vP.y));
     if (r > 0.96) discard;
@@ -55,7 +58,7 @@ void main() {
 /** Calendar pages, mai / đào petals and gold leaf in one instanced draw, fully animated on the GPU. */
 export class Confetti {
   readonly mesh: THREE.InstancedMesh;
-  private u = { uT: { value: 0 }, uFall: { value: 0.62 }, uOrigin: { value: new THREE.Vector3() } };
+  private u = { uT: { value: 0 }, uFall: { value: 0.62 }, uWord: { value: 0 }, uOrigin: { value: new THREE.Vector3() } };
   private vel: THREE.InstancedBufferAttribute;
   private t = -1;
 
@@ -94,6 +97,10 @@ export class Confetti {
     this.mesh.count = Math.max(1, Math.floor(this.count * amount));
     this.t = 0;
     this.mesh.visible = true;
+  }
+
+  setWord(on: boolean): void {
+    this.u.uWord.value = on ? 1 : 0;
   }
 
   clear(): void {

@@ -5,7 +5,7 @@ import { CAL_D, CAL_H, CalendarBlock } from './scene/calendar';
 import type { Play } from './flat';
 import { Confetti, Dust } from './scene/confetti';
 import { Mui } from './scene/mui';
-import { Stage, TRAY, makeEnvironment } from './scene/stage';
+import { Stage, TRAY, makeEnvironment, type Scenery } from './scene/stage';
 
 export type Outcome = 'weak' | 'good' | 'perfect' | 'over';
 export type Phase = 'ready' | 'charge' | 'run' | 'after' | 'done' | 'drop';
@@ -219,8 +219,11 @@ export class Game implements Play {
     return this.raf !== 0;
   }
 
-  setText(text: string, header: string): void {
-    this.cal.setText(text, header);
+  setText(text: string, header: string, kind: Scenery): void {
+    this.cal.setText(text, header, kind);
+    this.confetti.setWord(kind === 'word');
+    this.stage.setScenery(kind);
+    if (this.wipe === 0) this.stage.setDawn(0);
   }
 
   setStreak(streak: number): void {

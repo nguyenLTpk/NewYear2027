@@ -7,6 +7,13 @@ and the wish appears in the first morning light.
 Hold to walk Mùi backwards, release when its hooves touch the golden line. Too short, just right, perfect or over the
 edge: every hit breaks the calendar and opens the wish.
 
+After the wish there is more to do:
+
+- **Húc xin chữ**: ask for one of three words, then hit the red paper. How you hit is how it is written: flying, steady,
+  shaky, or smeared with hoof prints. Save the word as a picture or send it with a wish.
+- **Chúc đúng người**: suggestions for grandparents, parents, loved ones, friends, teachers and colleagues.
+- **Đố bạn**: optionally challenge a friend to beat your run of perfect hits.
+
 Everything is procedural (geometry, textures, sound). The only image file is the link preview.
 
 ## Run
@@ -39,7 +46,8 @@ Acceptance criteria: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md). Regenerate the li
 
 ## Links
 
-`?m=<code>` carries sender, recipient, what to leave behind (24 characters) and the wish (120). Nothing is stored on a
+`?m=<code>` carries sender, recipient, what to leave behind (24 characters), the wish (120) and, if chosen, a
+calligraphy word and a challenge. Nothing is stored on a
 server: anyone who has the link can read it. `?gift=` links from the previous version still open.
 
 The previous version of this project, the zodiac archipelago, lives on the branch `quan-dao-ruoc-xuan`.

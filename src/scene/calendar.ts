@@ -17,6 +17,8 @@ const CLAY_U = 0.25;
 const PAPER_U = 0.75;
 const STRIP_V = STRIP / 2 / TEX_H;
 
+import type { Scenery } from './stage';
+
 export type Mood = 'grumpy' | 'smug' | 'worried' | 'panic';
 
 interface Shard {
@@ -127,6 +129,7 @@ export class CalendarBlock {
   private seed = 1;
   private text = '';
   private header = '';
+  private kind: Scenery = 'old';
   mood: Mood = 'grumpy';
   broken = false;
   /** Where the eyes look, in block-local x/y (-1..1). */
@@ -224,8 +227,9 @@ export class CalendarBlock {
   }
 
   /** Repaints the page. Cheap enough to run on every keystroke. */
-  setText(text: string, header: string): void {
-    if (text === this.text && header === this.header) return;
+  setText(text: string, header: string, kind: Scenery = 'old'): void {
+    if (text === this.text && header === this.header && kind === this.kind) return;
+    this.kind = kind;
     this.text = text;
     this.header = header;
     this.repaint();
@@ -235,6 +239,11 @@ export class CalendarBlock {
     const g = this.canvas.getContext('2d') as CanvasRenderingContext2D;
     const W = TEX_W;
     const H = TEX_PAGE;
+    if (this.kind === 'word') {
+      this.paintPaper(g, W, H);
+      this.tex.needsUpdate = true;
+      return;
+    }
     g.fillStyle = '#f8e7bf';
     g.fillRect(0, 0, W, H);
     // faint paper grid
@@ -275,6 +284,43 @@ export class CalendarBlock {
     g.fillStyle = '#efd49b';
     g.fillRect(W / 2, H, W / 2, STRIP);
     this.tex.needsUpdate = true;
+  }
+
+  /** Giấy điều waiting for a word: its outline in gold, the ink comes from the hit. */
+  private paintPaper(g: CanvasRenderingContext2D, W: number, H: number): void {
+    g.fillStyle = '#d3231d';
+    g.fillRect(0, 0, W, H);
+    const rnd = mulberry32(27);
+    g.fillStyle = '#ffc94f';
+    for (let i = 0; i < 90; i++) {
+      const s = 3 + rnd() * rnd() * 17;
+      g.globalAlpha = 0.35 + rnd() * 0.5;
+      g.fillRect(rnd() * W, rnd() * H, s, s * (0.5 + rnd() * 0.6));
+    }
+    g.globalAlpha = 1;
+    g.strokeStyle = '#ffd566';
+    g.lineWidth = 12;
+    g.strokeRect(44, 44, W - 88, H - 88);
+    g.lineWidth = 4;
+    g.strokeRect(66, 66, W - 132, H - 132);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#ffe9b0';
+    g.font = `900 104px ${FONT}`;
+    g.fillText(this.header, W / 2, 176, W - 200);
+    const area = W - 210;
+    g.font = `900 100px ${FONT}`;
+    const size = Math.min(470, (area / g.measureText(this.text).width) * 100);
+    g.font = `900 ${size}px ${FONT}`;
+    g.lineJoin = 'round';
+    g.lineWidth = 15;
+    g.setLineDash([34, 24]);
+    g.strokeText(this.text, W / 2, H * 0.56);
+    g.setLineDash([]);
+    g.fillStyle = '#ffdf9a';
+    g.fillRect(0, H, W / 2, STRIP);
+    g.fillStyle = '#9c1512';
+    g.fillRect(W / 2, H, W / 2, STRIP);
   }
 
   /** Fractures the page around a block-local point. Call before the hit so the frame of impact stays smooth. */

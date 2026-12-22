@@ -13,6 +13,11 @@ The previous product (zodiac archipelago) is preserved on branch `quan-dao-ruoc-
 
 ## Product rules
 - **One hit is enough**: every outcome (weak, good, perfect, over) breaks the calendar and shows the whole wish.
+- **After the first hit there is always a next step**: "Húc xin chữ". The hit writes the word, so each outcome gives its own
+  hand (bay bổng, vững vàng, run run, lem móng dê). Never turn it into a picture generator that ignores the hit.
+- Nothing about words, streaks or challenges appears before the first wish. Three buttons on a result, never more.
+- A challenge (`dare`) is opt-in and never offered for elders, parents or teachers (`CIRCLES[].play`).
+- No currency, shop, collection screen or mode switch.
 - No intro, no start button, one instruction at a time, no HUD, currency or menus before the first hit.
 - Mùi is on the recipient's side. Presets avoid money, marriage, getting hired or fired, weight and looks.
 - The wish is crisp HTML text, never particles or bloom.
@@ -27,7 +32,7 @@ The previous product (zodiac archipelago) is preserved on branch `quan-dao-ruoc-
 - Old links must keep opening: extend the `?m=` array at the end, keep `?gift=` decoding.
 
 ## Architecture
-- `src/main.ts`: current gift, streak, input (one finger / mouse / Space; second fingers ignored; blur cancels), sound
+- `src/main.ts`: rounds (`old` = calendar and wish, `word` = red paper and word), current gift, streak and best streak, input (one finger / mouse / Space; second fingers ignored; blur cancels), sound
   preference, keepsake photo. `window.__mui` exists only in dev; `?now=<ISO>` previews another date in dev.
 - `src/game.ts`: `Game`: phases `ready → charge → run → after → done → drop → ready`. Outcome from the charge and `zoneFor(streak)`.
   Choreography uses `at(simSeconds, fn)`; `slow`, `stop`, `rush` scale simulated time. Camera poses are `Shot`s (focus,
@@ -36,10 +41,15 @@ The previous product (zodiac archipelago) is preserved on branch `quan-dao-ruoc-
 - `src/scene/mui.ts`: the goat. Everything it does is a damped pose target (`headPitch`, `gait`, `splay`, `face`…).
 - `src/scene/calendar.ts`: the block. Page canvas (text auto-fit over all line breaks), face moods, Voronoi fracture into
   a `BatchedMesh`, shard physics, `sweep()` clears debris around Mùi. Broken edges use a flat strip at the texture bottom.
-- `src/scene/stage.ts`: full-screen poster shader (night and day palettes, circular wipe, Đông Hồ clouds), lacquer tray,
+- `src/scene/stage.ts`: full-screen poster shader (two nights via `setScenery`, one day, circular wipe, Đông Hồ clouds), lacquer tray,
   golden line, three lights with one 1024 shadow map. `src/scene/confetti.ts`: one instanced draw, GPU animated; dust.
 - `src/ui/view.ts` + `src/style.css`: DOM. The composer reports its height through `onSheet` so the camera makes room.
-- `src/share/gift.ts` (codec, copy, native share), `src/share/card.ts` (1080 × 1350 PNG), `src/data/topics.ts` (presets),
+- `src/share/gift.ts`: link array `[2, from, to, leave, wish, word?, dare?]`, copy, native share. `src/share/card.ts`: 1080 × 1350
+  PNGs (impact photo, word). `src/data/topics.ts`: 31 pairs grouped by recipient. `src/data/words.ts`: 12 words, 4 hands, offers
+  (words never asked for come first).
+- `src/share/brush.ts`: calligraphy without a font. `GLYPHS` are hand-plotted strokes, `SPELL` spells each word, `HANDS` changes
+  how the same strokes are written. A new word needs its letters in `GLYPHS` and a line in `SPELL`.
+-
   `src/core/season.ts` (wording by Vietnam time), `src/core/audio.ts` (Web Audio synth; music and sfx buses).
 
 ## Measured decisions, do not undo without measuring

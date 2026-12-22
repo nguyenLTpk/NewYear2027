@@ -619,6 +619,32 @@ export class AudioEngine {
     this.out(env, 0.8);
   }
 
+  /** Brush swish for "Xin Chữ". */
+  brush(duration = 1.4): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.7;
+    bp.frequency.setValueAtTime(1400, t);
+    bp.frequency.linearRampToValueAtTime(2600, t + duration);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.05, t + 0.08);
+    env.gain.setValueAtTime(0.05, t + duration * 0.7);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    src.connect(bp);
+    bp.connect(env);
+    this.out(env, 0.2);
+    src.start(t, Math.random());
+    src.stop(t + duration + 0.05);
+    this.pluck(523.25, duration * 0.95, 0.1, 1.8);
+    this.bell(2093, duration, 0.035);
+  }
+
   /** The calendar breaking: a dry crack, falling clay and a spray of bright pings. */
   crash(power: number): void {
     const ctx = this.ctx;
