@@ -103,6 +103,35 @@ export function drawWord(w: WrittenWord): HTMLCanvasElement {
   return c;
 }
 
+/** 1080 × 1350 picture of a reply: the new word and the one it answers, each with its giver. */
+export function drawPair(gift: Gift, word: WrittenWord, pair: WrittenWord): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  g.fillStyle = '#fff3d6';
+  g.fillRect(0, 0, W, H);
+  g.textBaseline = 'alphabetic';
+  const [pw, ph] = [610, 635];
+  const put = (w: WrittenWord, who: string, x: number, y: number, tx: number) => {
+    const p = document.createElement('canvas');
+    p.width = pw;
+    p.height = ph;
+    new Sheet(p, w).draw(1);
+    g.drawImage(p, x, y);
+    g.fillStyle = '#d42d25';
+    g.font = `900 52px ${FONT}`;
+    g.fillText(`Chữ ${w.word.word}`, tx, y + ph / 2 - 10, 340);
+    g.fillStyle = '#241a3d';
+    const m = fit(g, `của ${who}`, 700, 340, 160, 36, 22);
+    g.font = `700 ${m.size}px ${FONT}`;
+    m.lines.forEach((l, i) => g.fillText(l, tx, y + ph / 2 + 44 + i * m.size * 1.28));
+  };
+  put(word, gift.from || 'người gửi', 40, 30, 690);
+  put(pair, gift.to || 'người nhận', W - 40 - pw, H - 30 - ph, 50);
+  return c;
+}
+
 export function toPng(c: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((res) => c.toBlob(res, 'image/png'));
 }

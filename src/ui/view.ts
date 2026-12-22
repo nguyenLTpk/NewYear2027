@@ -1,8 +1,9 @@
 import type { Outcome, Phase } from '../game';
-import { CIRCLES, TOPICS, topicsFor, type Circle } from '../data/topics';
+import { CIRCLES, REPLY, TOPICS, topicsFor, type Circle } from '../data/topics';
 import { STYLES, type Word, type WrittenWord } from '../data/words';
-import { Sheet, writeSlowly } from '../share/brush';
-import { LIMITS, copyText, countChars, giftUrl, limitChars, shareNative, shareText, type Gift } from '../share/gift';
+import { Sheet, writeSlowly, type Writing } from '../share/brush';
+import { LIMITS, cleanText, copyText, countChars, giftUrl, limitChars, shareNative, shareText, type Gift } from '../share/gift';
+import type { TipSpot } from '../spring';
 import { ICON } from './icons';
 
 export interface ViewHooks {
@@ -16,12 +17,27 @@ export interface ViewHooks {
   onPhoto(): void;
   onSaveViewed(): void;
   onSound(): void;
+  /** The gold seal has just landed on a word being written. */
+  onStamp(): void;
   /** Fraction of the screen covered by the composer. */
   onSheet(k: number): void;
 }
 
 const POP: Record<Outcome, string> = { weak: 'Ơ… boong!', good: 'Bay rồi!', perfect: 'Tan tành!', over: 'Trượt chân!' };
 const NAME_KEY = 'mui.from';
+const COMPOSE = 'Nhờ Mùi chúc một người';
+/** Takes over from the thank-you when a reply is turned into a wish for somebody else. */
+const FORWARD = TOPICS.find((t) => t.leave === REPLY.leave) ?? TOPICS[0];
+
+const sameName = (a: string, b: string): boolean => cleanText(a, LIMITS.name).toLocaleLowerCase('vi') === cleanText(b, LIMITS.name).toLocaleLowerCase('vi');
+
+function savedName(): string {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? '';
+  } catch {
+    return ''; // private mode
+  }
+}
 
 const HTML = `
 <p class="lead off"></p>
@@ -29,13 +45,14 @@ const HTML = `
 <button class="sound" type="button"></button>
 <p class="pop" hidden></p>
 <p class="hint off"></p>
+<p class="tip" role="status" hidden></p>
 <section class="result" hidden aria-live="polite">
   <div class="words"><p class="to"></p><p class="wish"></p>
-    <div class="sig"><canvas class="gift" width="216" height="225" role="img" hidden></canvas><p class="from"></p></div></div>
+    <div class="sig"><canvas class="gift" width="216" height="225" role="img" hidden></canvas><canvas class="twin" width="216" height="225" role="img" hidden></canvas><p class="from"></p></div></div>
   <div class="got" hidden><canvas class="paper" width="720" height="750" role="img"></canvas><p class="say"><b></b><span></span></p></div>
   <div class="acts">
     <p class="streak" hidden></p><p class="dare" hidden></p>
-    <button class="btn main" data-a="compose" type="button">Nhờ Mùi chúc một người</button>
+    <button class="btn main" data-a="compose" type="button">${COMPOSE}</button>
     <div class="pair"><button class="btn" data-a="again" type="button">Húc xin chữ</button><button class="btn" data-a="photo" type="button">Lưu ảnh cú húc</button></div>
   </div>
 </section>
@@ -80,7 +97,11 @@ export class View {
   private asking = false;
   /** No 3D scene: instructions talk about the page, not about Mùi's hooves. */
   flat = false;
-  private stopBrush: (() => void) | null = null;
+  private writing: Writing | null = null;
+  /** The received gift this draft answers. Whether it still does depends on the name in "Gửi đến": see `replying`. */
+  private reply: Gift | null = null;
+  /** The draft has been sent or copied and not edited since. */
+  private delivered = false;
 
   constructor(root: HTMLElement, private hooks: ViewHooks) {
     this.root = root;
@@ -180,8 +201,46 @@ export class View {
     p.hidden = false;
   }
 
+  /** Screen boxes of the wish and of the buttons, for the spring scene around them. */
+  rects(): Record<'words' | 'acts', { x0: number; x1: number; y0: number; y1: number }> {
+    const box = (s: string) => {
+      const r = this.q(s).getBoundingClientRect();
+      return { x0: r.left, x1: r.right, y0: r.top, y1: r.bottom };
+    };
+    return { words: box('.words'), acts: box('.acts') };
+  }
+
+  /** Mùi's speech bubble, in the first spot it fits (the last one always takes it). Called every frame, measured only on a change. */
+  tip(text: string, spots: readonly TipSpot[]): void {
+    const t = this.q('.tip');
+    if (!text || !spots.length) {
+      t.hidden = true;
+      return;
+    }
+    const key = `${text}|${spots.map((s) => [s.x0, s.x1, s.y0, s.y1, s.at].map(Math.round).join()).join('|')}`;
+    if (!t.hidden && t.dataset.at === key) return;
+    t.dataset.at = key;
+    if (t.textContent !== text) t.textContent = text;
+    t.hidden = false;
+    t.style.left = '0';
+    for (const s of spots) {
+      t.classList.toggle('foot', s.tail === 'right');
+      t.style.maxWidth = `${Math.floor(s.x1 - s.x0)}px`;
+      const w = t.offsetWidth;
+      const h = t.offsetHeight;
+      if (h > s.y1 - s.y0 && s !== spots[spots.length - 1]) continue;
+      const left = s.tail === 'right' ? s.x1 - w : Math.max(s.x0, Math.min(s.x1 - w, s.at - w / 2));
+      t.style.left = `${Math.round(left)}px`;
+      t.style.top = `${Math.round(s.y1 - h)}px`;
+      t.style.setProperty('--tail', `${Math.round(s.at - left)}px`);
+      return;
+    }
+  }
+
   private labels(main: string, again: string, photo: string): void {
-    this.q('.acts [data-a=compose]').textContent = main;
+    const b = this.q('.acts [data-a=compose]');
+    b.textContent = main;
+    b.classList.toggle('long', countChars(main) > 24);
     this.q('[data-a=again]').textContent = again;
     this.q('[data-a=photo]').textContent = photo;
   }
@@ -197,38 +256,65 @@ export class View {
     this.root.classList.add('day');
   }
 
-  /** The paper unrolls and the word is written while the player watches. */
-  showWord(w: WrittenWord, streak: number, still: boolean): void {
+  /** The paper unrolls and the word is written while the player watches. `reply`: name of the person to answer. */
+  showWord(w: WrittenWord, streak: number, still: boolean, reply = ''): void {
     const c = this.q<HTMLCanvasElement>('.paper');
+    const got = this.q('.got');
     const st = STYLES[w.style];
     c.setAttribute('aria-label', `Chữ ${w.word.word}, ${st.name}`);
     const sheet = new Sheet(c, w);
-    this.stopBrush?.();
-    this.stopBrush = null;
+    this.stopWriting();
+    got.classList.remove('quick');
+    got.dataset.ink = still ? 'done' : 'writing';
     if (still) sheet.draw(1);
-    else this.stopBrush = writeSlowly(sheet, 1.25);
+    else {
+      this.writing = writeSlowly(sheet, () => {
+        this.writing = null;
+        got.dataset.ink = 'done';
+        this.hooks.onStamp();
+      });
+    }
     this.q('.say b').textContent = `${this.flat ? st.flat : st.why} nên được ${st.name}.`;
     this.q('.say span').textContent = w.word.meaning;
     this.q('.dare').hidden = true;
-    this.labels('Tặng chữ này', 'Xin chữ khác', 'Lưu chữ');
+    this.labels(reply ? `Chúc lại ${reply}` : 'Tặng chữ này', 'Xin chữ khác', 'Lưu chữ');
     this.showResult(streak, true);
   }
 
-  showWish(g: Gift, greet: string, streak: number, personal: boolean): void {
+  private stopWriting(): void {
+    this.writing?.stop();
+    this.writing = null;
+  }
+
+  /** Jumps to the finished word. False when nothing was being written. */
+  finishWriting(): boolean {
+    if (!this.writing) return false;
+    this.q('.got').classList.add('quick');
+    this.writing.finish();
+    return true;
+  }
+
+  private small(sel: string, w: WrittenWord | null | undefined): void {
+    const c = this.q<HTMLCanvasElement>(sel);
+    c.hidden = !w;
+    if (!w) return;
+    new Sheet(c, w).draw(1);
+    c.setAttribute('aria-label', `Chữ ${w.word.word}, ${STYLES[w.style].name}`);
+  }
+
+  showWish(g: Gift, greet: string, streak: number, personal: boolean, reply = ''): void {
     this.q('.result .to').textContent = g.to ? `${g.to} ơi,` : 'Bạn ơi,';
     const w = this.q('.result .wish');
     w.textContent = g.wish;
     w.dataset.len = countChars(g.wish) > 92 ? 'l' : countChars(g.wish) > 58 ? 'm' : 's';
     this.q('.result .from').textContent = `${greet}\n${g.from || (personal ? 'Một người thương bạn' : 'Mùi')}`;
-    this.q('.gift').hidden = !g.word;
-    if (g.word) {
-      new Sheet(this.q<HTMLCanvasElement>('.gift'), g.word).draw(1);
-      this.q('.gift').setAttribute('aria-label', `Chữ ${g.word.word.word}, ${STYLES[g.word.style].name}`);
-    }
+    this.small('.gift', g.word);
+    this.small('.twin', g.pair);
+    this.q('.sig').classList.toggle('duo', !!g.pair);
     const d = this.q('.dare');
     d.hidden = !g.dare;
     if (g.dare) d.textContent = `${g.from || 'Bạn mình'} đố bạn: ${g.dare} cú hoàn hảo liên tiếp!`;
-    this.labels('Nhờ Mùi chúc một người', 'Húc xin chữ', g.word ? `Xem chữ ${g.word.word.word}` : 'Lưu ảnh cú húc');
+    this.labels(reply ? `Chúc lại ${reply}` : COMPOSE, 'Húc xin chữ', g.pair ? 'Xem hai chữ' : g.word ? `Xem chữ ${g.word.word.word}` : 'Lưu ảnh cú húc');
     this.showResult(streak, false);
   }
 
@@ -238,8 +324,7 @@ export class View {
   }
 
   hideWish(): void {
-    this.stopBrush?.();
-    this.stopBrush = null;
+    this.stopWriting();
     this.q('.result').hidden = true;
     this.root.classList.remove('day');
   }
@@ -264,10 +349,12 @@ export class View {
   }
 
   /** Full-screen picture for browsers that cannot download: long press saves it. */
-  showPhoto(url: string, canSave: boolean): void {
+  showPhoto(url: string, canSave: boolean, alt = 'Ảnh khoảnh khắc Mùi húc bay cuốn lịch'): void {
     const d = this.q('.viewer');
     this.q('[data-a=save-viewed]').hidden = !canSave;
-    this.q<HTMLImageElement>('.viewer img').src = url;
+    const img = this.q<HTMLImageElement>('.viewer img');
+    img.alt = alt;
+    img.src = url;
     d.hidden = false;
   }
 
@@ -284,17 +371,44 @@ export class View {
     return !this.form.hidden;
   }
 
+  /** The draft still answers the received gift: it is addressed to the person who sent it. */
+  private get replying(): boolean {
+    return this.reply !== null && sameName(this.f('to').value, this.reply.from);
+  }
+
+  /** An unsent draft for somebody other than the sender of the received gift is waiting in the composer. */
+  get forwarding(): boolean {
+    return this.f('leave').value !== '' && !this.delivered && !this.replying && (this.f('to').value.trim() !== '' || this.wishTouched);
+  }
+
+  /** Answers `r`: names swapped, a neutral wish, nothing of the received text. An unfinished reply is continued. */
+  openReply(r: Gift, word: WrittenWord | null): void {
+    if (!this.replying) {
+      this.reply = r;
+      this.wishTouched = false;
+      this.attached = null;
+      this.noDare();
+      this.f('to').value = r.from;
+      this.f('from').value = r.to || savedName();
+      this.pickCircle('all');
+      this.pickTopic(REPLY);
+    }
+    this.openCompose(word);
+  }
+
+  private noDare(): void {
+    const bet = this.form.querySelector<HTMLInputElement>('[name=dare]');
+    if (bet) bet.checked = false;
+  }
+
   /** `word`: attach what Mùi has just written. */
   openCompose(word: WrittenWord | null): void {
     if (word) this.attached = word;
-    if (!this.f('leave').value) {
-      try {
-        this.f('from').value = localStorage.getItem(NAME_KEY) ?? '';
-      } catch {
-        /* private mode */
-      }
+    if (!this.f('leave').value && !this.replying) {
+      this.f('from').value = savedName();
       this.pickCircle('all');
     }
+    this.delivered = false;
     this.form.hidden = false;
     this.root.classList.add('write');
     this.panel('edit');
@@ -338,7 +452,21 @@ export class View {
   private draft(): Gift {
     const v = (n: keyof Gift) => this.f(n).value.replace(/\s+/g, ' ').trim();
     const dare = !this.q('.bet').hidden && this.form.querySelector<HTMLInputElement>('[name=dare]')?.checked;
-    return { from: v('from'), to: v('to'), leave: v('leave'), wish: v('wish'), word: this.attached, ...(dare ? { dare: Math.min(this.best, 99) } : {}) };
+    return { from: v('from'), to: v('to'), leave: v('leave'), wish: v('wish'), word: this.attached, pair: this.pair, ...(dare ? { dare: Math.min(this.best, 99) } : {}) };
+  }
+
+  /** The received word goes back next to the new one, and only to the person who sent it. */
+  private get pair(): WrittenWord | null {
+    return (this.attached && this.replying && this.reply?.word) || null;
+  }
+
+  /** The thank-you only makes sense for the person being answered; a wish the sender typed is never replaced. */
+  private followRecipient(): void {
+    if (!this.reply) return;
+    const [was, now] = this.replying ? [FORWARD, REPLY] : [REPLY, FORWARD];
+    if (this.topic !== was) return;
+    this.topic = now;
+    if (!this.wishTouched) this.f('wish').value = now.wish;
   }
 
   private pickTopic(t: (typeof TOPICS)[number]): void {
@@ -361,11 +489,14 @@ export class View {
 
   /** Same sender, new person: a clean name and the next suggestion. */
   private nextPerson(): void {
+    // a reply is signed the way its reader calls the sender ("Mẹ"): others get the sender's usual name when there is one
+    if (this.reply) this.f('from').value = savedName() || this.f('from').value;
+    this.reply = null;
+    this.delivered = false;
     this.f('to').value = '';
     this.wishTouched = false;
     this.attached = null;
-    const bet = this.form.querySelector<HTMLInputElement>('[name=dare]');
-    if (bet) bet.checked = false;
+    this.noDare();
     const list = topicsFor(this.circle);
     this.pickTopic(list[(list.indexOf(this.topic) + 1) % list.length]);
     this.panel('edit');
@@ -385,10 +516,12 @@ export class View {
     this.q('.with').hidden = !w;
     if (w) {
       new Sheet(this.q<HTMLCanvasElement>('.with canvas'), w).draw(1);
-      this.q('.with span').textContent = `Kèm chữ ${w.word.word}, ${STYLES[w.style].name}`;
+      const p = this.pair;
+      this.q('.with span').textContent = `Kèm chữ ${w.word.word}, ${STYLES[w.style].name}${p ? `, bên chữ ${p.word.word} đã nhận` : ''}`;
     }
-    // the challenge is opt-in and never offered for elders, parents or teachers
-    this.q('.bet').hidden = this.best < 2 || !CIRCLES.find((c) => c.id === this.circle)?.play;
+    this.q('.sheet h2').textContent = this.replying && this.reply ? `Chúc lại ${this.reply.from}` : 'Nhờ Mùi chúc ai?';
+    // the challenge is opt-in and never offered in a reply, nor for elders, parents or teachers
+    this.q('.bet').hidden = this.replying || this.best < 2 || !CIRCLES.find((c) => c.id === this.circle)?.play;
     this.q('.bet span').textContent = `Đố người ấy vượt ${this.best} cú hoàn hảo liên tiếp của tôi`;
     this.q('.err').hidden = true;
   }
@@ -403,6 +536,7 @@ export class View {
       el.setSelectionRange(Math.min(at, el.value.length), Math.min(at, el.value.length));
     }
     if (n === 'wish') this.wishTouched = el.value.trim() !== '' && el.value !== this.topic.wish;
+    if (n === 'to') this.followRecipient();
     if (n === 'from') {
       try {
         localStorage.setItem(NAME_KEY, el.value);
@@ -443,6 +577,7 @@ export class View {
   }
 
   private sent(g: Gift, msg: string): void {
+    this.delivered = true;
     this.q('.done').textContent = msg;
     const u = this.q<HTMLInputElement>('.url');
     u.value = giftUrl(g);
@@ -487,6 +622,7 @@ export class View {
       case 'copy':
         return void this.copy();
       case 'edit':
+        this.delivered = false;
         return this.panel('edit');
       case 'try': {
         const g = this.valid();

@@ -10,6 +10,8 @@ export interface Gift {
   word?: WrittenWord | null;
   /** Friendly challenge: the sender's run of perfect hits. */
   dare?: number;
+  /** Replies only: the word the recipient had sent first, shown next to `word`. */
+  pair?: WrittenWord | null;
 }
 
 export const LIMITS = { name: 24, leave: 24, wish: 120 } as const;
@@ -67,8 +69,11 @@ export function cleanText(v: unknown, max: number): string {
 export function encodeGift(g: Gift): string {
   const data: unknown[] = [2, cleanText(g.from, LIMITS.name), cleanText(g.to, LIMITS.name), cleanText(g.leave, LIMITS.leave), cleanText(g.wish, LIMITS.wish)];
   // newer fields go at the end, so links from any version stay readable
+  // ('' and 0 hold the place of an empty word or challenge)
+  const pair = g.word && g.pair;
   if (g.word || g.dare) data.push(g.word ? encodeWord(g.word) : '');
-  if (g.dare) data.push(g.dare);
+  if (g.dare || pair) data.push(g.dare ?? 0);
+  if (pair) data.push(encodeWord(pair));
   return toBase64Url(new TextEncoder().encode(JSON.stringify(data)));
 }
 
@@ -87,6 +92,7 @@ export function decodeGift(code: string | null): Gift | null {
   const g: Gift = { from: cleanText(d[1], LIMITS.name), to: cleanText(d[2], LIMITS.name), leave: cleanText(d[3], LIMITS.leave), wish: cleanText(d[4], LIMITS.wish) };
   g.word = decodeWord(d[5]);
   if (Number.isInteger(d[6]) && (d[6] as number) >= 2 && (d[6] as number) <= 99) g.dare = d[6] as number;
+  if (g.word) g.pair = decodeWord(d[7]);
   return g.leave && g.wish ? g : null;
 }
 

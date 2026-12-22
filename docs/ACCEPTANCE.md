@@ -41,6 +41,54 @@ kiểm trước bằng `scripts/qa.py`. **[B]** là bắt buộc. Kích thước
 7. **[B]** Link cũ vẫn mở được; phần thêm bị giả mạo thì bỏ qua.
 8. Mỗi màn kết quả tối đa ba nút.
 
+## Phần 5. Chúc lại, nhịp bút, chạm vào Mùi
+1. **[B]** Nhận lời chúc có tên người gửi: nút chính ở màn kết quả là "Chúc lại {tên}". Khung soạn đổi chỗ hai tên (vẫn sửa
+   được), lời chúc trung tính, không chép lại nội dung đã nhận. Luôn dựa vào lời chúc trong link, không dựa vào bản đang xem thử.
+2. **[B]** Chúc lại sau khi xin chữ: kèm chữ mới và chữ đã nhận (phần tử thứ 8 của mảng `?m=`, chỗ trống giữ bằng `""` và `0`).
+   Người nhận thấy cả hai chữ dưới lời chúc và chung một ảnh khi mở xem. Link cũ vẫn mở được, phần giả mạo bị bỏ qua.
+3. **[B]** Đổi tên người nhận hoặc "Chúc người tiếp theo": không còn chữ đã nhận, không còn lời cảm ơn soạn sẵn. Lời tự viết
+   được giữ khi đổi tên. Chúc lại không bao giờ kèm thách đố. Luồng soạn và gửi thông thường không đổi.
+4. **[B]** Bốn cú húc viết chữ theo bốn nhịp khác nhau; nét lem in dấu móng lần lượt; dấu sừng vàng đóng sau cùng, có tiếng và
+   rung nhẹ. Tổng ≤ 1,8 giây, chạm để bỏ qua. Giảm chuyển động thì hiện ngay chữ hoàn chỉnh. Chữ viết xong giống hệt bản
+   tĩnh, đủ dấu tiếng Việt.
+5. **[B]** Chạm vào Mùi trong cảnh 3D, chỉ khi đã xong lượt: lần lượt rung chuông vẫy tai, lắc mình, hắt xì ra hoa giấy. Tắt
+   tiếng thì im lặng; giảm chuyển động thì chỉ cử động nhẹ, không hoa giấy.
+6. **[B]** Không thêm nút nào: mỗi màn kết quả vẫn tối đa ba nút.
+
+## Phần 6. Góc xuân quanh Mùi
+Kiểm bằng `scripts/qa.py … spring discover`. Chỉ có trong cảnh 3D, sau khi lời chúc đã hiện trọn vẹn.
+1. **[B]** Không cản lời chúc: vẫn đúng ba nút, không thêm chế độ chơi. Hoa, cánh hoa, pháo hoa và chim én không bao giờ vẽ đè
+   lên lời chúc, nút bấm hay Mùi, kể cả lời chúc 120 ký tự ở 360×640 và điện thoại xoay ngang. Mỗi lúc tối đa một gợi ý ngắn.
+2. **[B]** Mùi chủ động mời: trong khoảng 1 giây sau khi lời chúc hiện trọn vẹn có bong bóng thoại viền đậm "Chạm vào Mùi nhé!"
+   hướng về Mùi, bàn tay viền đậm gõ nhịp ngay cạnh, vòng sáng quanh Mùi; Mùi nghiêng đầu, vẫy tai, chuông phồng lên và rung.
+   Sau 5 giây mời lại đúng một lần. Chỉ lần đầu có tiếng chuông, rất nhỏ. Chi tiết ở Phần 7.
+3. **[B]** Hứng hoa: chạm năm bông hoa rơi gần Mùi thì năm nụ trên cành vẽ tay nở. Không đếm giờ, không phạt, bông bỏ lỡ có bông
+   khác thay. Đủ năm bông thì Mùi nhảy mừng, có hoa giấy.
+4. **[B]** Cành tiếp theo là tự nguyện: một nụ khác màu, có vòng sáng, chờ người chơi chạm. Thứ tự: mai vàng, đào hồng, rồi các
+   cành năm màu, mỗi cành một cách phối.
+5. **[B]** Nhại nhịp chuông: chạm chuông, Mùi rung trước, người chơi lặp lại bằng cách chạm bất kỳ đâu. Tắt tiếng vẫn chơi được nhờ
+   chuỗi hạt, vạch đỏ chạy và vòng tròn khép đúng nhịp. Đúng thì Mùi nhảy múa và nhịp sau khó hơn; sai thì Mùi choáng váng, nói
+   rõ sớm hay trễ, giữ nguyên mức và thử lại ngay. Chạm lúc Mùi đang rung không bị tính lỗi.
+6. **[B]** Cảnh Tết: chạm đèn lồng để bật tắt, chạm trời bắn pháo hoa, vuốt ngang gọi gió cánh hoa, một chim én nấp dưới gốc cành.
+7. **[B]** Chỉ một ngón tay. Chạm vào Mùi vẫn như Phần 5. Tắt tiếng thì im lặng. Giảm chuyển động: hoa đứng yên chờ chạm, không
+   rơi, không hoa giấy, không nhảy; vạch nhịp chuông vẫn chạy vì đó là thông tin cần để chơi.
+8. **[B]** Biến mất ngay khi xin chữ, soạn lời hoặc chúc lại, và không hiện ở màn kết quả chữ. Lời chúc kế tiếp trong cùng lần
+   mở trang giữ nguyên cành hoa và chim én.
+9. **[B]** Bàn phím: Space làm đúng việc bàn tay đang chỉ, không có gợi ý thì hứng hoa hoặc mở nụ mới, trong nhịp thì gõ nhịp;
+   Enter rung chuông; M chạm Mùi lúc nào cũng được. Người dùng phím thấy gợi ý ghi tên phím.
+
+## Phần 7. Dẫn đường sau lời chúc
+Kiểm bằng `scripts/qa.py … discover`. Không thêm nút, không thêm chế độ, không có gì trước khi lời chúc hiện.
+1. **[B]** Mỗi lúc chỉ một việc: một câu, một bàn tay và một vòng sáng trên đúng vật cần chạm. Chạm vào chính bàn tay cũng được tính.
+2. **[B]** Thứ tự: chạm Mùi → hứng hoa, có đếm 0/5 đến 5/5 → mời nhại nhịp chuông, kể cả khi nụ của cành sau đang chờ → nụ mới. Ai
+   hứng hoa trước thì gợi ý theo hoa, không bắt quay lại chạm Mùi. Mọi thứ khác vẫn chạm được bất kỳ lúc nào.
+3. **[B]** 12 giây không ai chạm thì giới thiệu lần lượt, mỗi thứ 7 giây, những gì chưa thử (hoa, chuông, đèn lồng, trời, gió, chim
+   nấp), bỏ qua thứ đã biết. Hết một vòng thì dừng ở bước kế tiếp với bàn tay đứng yên; chỉ khi có người chạm mới tính lại.
+4. **[B]** Bong bóng và bàn tay không đè lên lời chúc, nút hay Mùi ở mọi cỡ màn hình, kể cả 360×640 và điện thoại xoay ngang với
+   lời chúc 120 ký tự. Thiếu chỗ phía trên đầu thì bong bóng nằm cạnh chân Mùi. Không có gợi ý trong lúc chơi nhịp.
+5. **[B]** Tắt tiếng thì im lặng. Giảm chuyển động: bàn tay và vòng sáng đứng yên, câu chữ không nói hoa đang rơi.
+6. Mắt người kiểm: bàn tay dễ nhận ra, đuôi bong bóng chỉ vào Mùi, ba nút vẫn là phần nổi bật của kết quả.
+
 ## Chỉ chủ dự án kiểm được (cần thiết bị, hosting, người thật)
 - Máy Android tầm trung thật; link thật mở trong Zalo và Messenger.
 - 10 người mới dùng thử: ít nhất 8 tự húc được, 5 tự chơi lại.

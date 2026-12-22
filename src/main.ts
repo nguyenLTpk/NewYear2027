@@ -6,8 +6,10 @@ import { TOPICS, topicsFor } from './data/topics';
 import { WORDS, offerWords, type Word, type WrittenWord } from './data/words';
 import { FlatPlay, type Play } from './flat';
 import { Game, type GameHooks } from './game';
-import { download, drawCard, drawWord, toPng } from './share/card';
+import { inkTime } from './share/brush';
+import { download, drawCard, drawPair, drawWord, toPng } from './share/card';
 import { readGift, shareNative, type Gift } from './share/gift';
+import { Spring } from './spring';
 import { View } from './ui/view';
 
 const SOUND_KEY = 'mui.sound';
@@ -73,8 +75,29 @@ try {
 
 const later = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
+/**
+ * The gift the main button answers: always the one from the link, never the one on the calendar. Not while the player
+ * previews their own draft, nor while an unsent wish for somebody else is waiting in the composer.
+ */
+function toAnswer(): Gift | null {
+  if (!received?.from || view.forwarding) return null;
+  return round === 'old' && current !== received ? null : received;
+}
+
+/** The spring scene belongs to a finished wish: never before it, never in a word round, never behind the composer. */
+let spring: Spring | null = null;
+let wished = false;
+function followSpring(): void {
+  if (wished && round === 'old' && play.phase === 'done' && !view.composing) spring?.show();
+  else spring?.hide();
+}
+
 const hooks: GameHooks = {
-  onPhase: (p) => view.setPhase(p),
+  onPhase(p) {
+    view.setPhase(p);
+    if (p === 'drop' || p === 'ready') wished = false;
+    followSpring();
+  },
   onZone: (inside) => view.zone(inside),
   onBreak(o) {
     streak = o === 'perfect' ? streak + 1 : 0;
@@ -100,13 +123,14 @@ const hooks: GameHooks = {
     }
     if (round === 'word' && written) {
       const w = written;
-      view.showWord(w, streak, play.reduced);
-      if (!play.reduced) audio.brush(1.2);
-      card = later(1500).then(() => toPng(drawWord(w)));
+      view.showWord(w, streak, play.reduced, toAnswer()?.from);
+      if (!play.reduced) audio.brush(inkTime(w.style));
+      // drawing the big picture blocks for a moment: wait until the seal is down
+      card = later(1900).then(() => toPng(drawWord(w)));
       view.setPhotoReady(true);
       return;
     }
-    view.showWish(current, seasonAt(clock()).greet, streak, personal);
+    view.showWish(current, seasonAt(clock()).greet, streak, personal, toAnswer()?.from);
     if (photo) {
       const shot = photo;
       const g = current;
@@ -114,6 +138,8 @@ const hooks: GameHooks = {
       view.setPhotoReady(true);
     }
     if (current.word) view.setPhotoReady(true);
+    wished = true;
+    followSpring();
   },
   onPhoto(c) {
     photo = c;
@@ -134,9 +160,11 @@ const view = new View(document.getElementById('ui') as HTMLElement, {
   },
   onCompose() {
     const w = round === 'word' ? written : null;
+    const answer = toAnswer();
     round = 'old';
     nextRound();
-    view.openCompose(w);
+    if (answer) view.openReply(answer, w);
+    else view.openCompose(w);
   },
   onDraft: (g) => play.setText(g.leave, seasonAt(clock()).header, 'old'),
   onCloseCompose(g) {
@@ -161,6 +189,10 @@ const view = new View(document.getElementById('ui') as HTMLElement, {
     applySound();
     if (soundOn) wake();
   },
+  onStamp() {
+    audio.stamp();
+    navigator.vibrate?.(18);
+  },
   onSheet: (k) => (play.sheet = k),
 });
 
@@ -183,6 +215,10 @@ await new Promise<void>((r) => requestAnimationFrame(() => window.setTimeout(r, 
 
 const play = createPlay();
 play.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (play instanceof Game) {
+  spring = new Spring(play, audio, { rects: () => view.rects(), tip: (text, spots) => view.tip(text, spots) });
+  canvas.after(spring.el);
+}
 
 function nextRound(): void {
   view.hideWish();
@@ -263,13 +299,13 @@ async function saveFile(p: Picture): Promise<void> {
   view.toast('Đã lưu ảnh.');
 }
 
-/** The word that came with a wish, full size. */
+/** The word that came with a wish, full size; a reply shows both words together. */
 async function openWord(): Promise<void> {
-  const w = current.word;
-  const blob = w && (await toPng(drawWord(w)));
+  const { word: w, pair: p } = current;
+  const blob = w && (await toPng(p ? drawPair(current, w, p) : drawWord(w)));
   if (!w || !blob) return;
-  viewed = { blob, name: `chu-${w.word.id}-dinh-mui-2027.png` };
-  view.showPhoto(URL.createObjectURL(blob), !IN_APP);
+  viewed = { blob, name: `chu-${w.word.id}${p ? `-${p.word.id}` : ''}-dinh-mui-2027.png` };
+  view.showPhoto(URL.createObjectURL(blob), !IN_APP, p ? `Chữ ${w.word.word} và chữ ${p.word.word}` : `Chữ ${w.word.word}`);
 }
 
 /* ── input: one finger, the mouse or the space bar ── */
@@ -277,9 +313,16 @@ async function openWord(): Promise<void> {
 let finger = -1;
 let downAt = 0;
 
-function down(): void {
+function down(at?: PointerEvent, enter = false): void {
   wake();
+  if (spring) spring.keys = !at;
   if (view.composing) return void (document.activeElement as HTMLElement | null)?.blur();
+  if (view.finishWriting()) return;
+  if (play.phase === 'done') {
+    if (!at) spring?.key(enter);
+    else if (!spring?.down(at.clientX, at.clientY) && play instanceof Game && play.poke(at.clientX, at.clientY)) spring?.petted();
+    return;
+  }
   if (play.phase === 'run' || play.phase === 'after') return play.skip();
   downAt = performance.now();
   play.press();
@@ -299,6 +342,7 @@ function up(): void {
 
 function drop(): void {
   finger = -1;
+  spring?.cancel();
   play.cancel();
 }
 
@@ -313,11 +357,21 @@ surface.addEventListener('pointerdown', (e) => {
   } catch {
     /* synthetic events */
   }
-  down();
+  down(e);
+});
+// without WebGL the torn page no longer takes taps, so the rest of the screen skips the writing
+if (surface !== canvas) {
+  window.addEventListener('pointerdown', (e) => {
+    if (!(e.target as Element | null)?.closest?.('button, .flat')) view.finishWriting();
+  });
+}
+surface.addEventListener('pointermove', (e) => {
+  if (e.pointerId === finger) spring?.move(e.clientX, e.clientY);
 });
 surface.addEventListener('pointerup', (e) => {
   if (e.pointerId !== finger) return;
   finger = -1;
+  spring?.up(e.clientX, e.clientY);
   up();
 });
 surface.addEventListener('pointercancel', (e) => {
@@ -325,13 +379,19 @@ surface.addEventListener('pointercancel', (e) => {
 });
 surface.addEventListener('contextmenu', (e) => e.preventDefault());
 
-const isKey = (e: KeyboardEvent) => (e.code === 'Space' || e.code === 'Enter') && (e.target === document.body || e.target === canvas);
+const onScene = (e: KeyboardEvent) => e.target === document.body || e.target === canvas;
+const isKey = (e: KeyboardEvent) => (e.code === 'Space' || e.code === 'Enter') && onScene(e);
 window.addEventListener('keydown', (e) => {
+  // M pets Mùi at any time beside a finished wish
+  if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && onScene(e) && spring?.on) {
+    wake();
+    return spring.pet();
+  }
   if (!isKey(e)) return;
   e.preventDefault();
   if (!e.repeat && finger === -1) {
     finger = -2;
-    down();
+    down(undefined, e.code === 'Enter');
   }
 });
 window.addEventListener('keyup', (e) => {
@@ -366,5 +426,5 @@ if (play instanceof Game) {
 window.setInterval(followCalendar, 1000);
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { __mui: { game: play, audio, view, get photo() { return photo; }, get card() { return card; }, get streak() { return streak; }, get written() { return written; }, get best() { return best; } } });
+  Object.assign(window, { __mui: { game: play, audio, view, spring, get photo() { return photo; }, get card() { return card; }, get streak() { return streak; }, get written() { return written; }, get best() { return best; } } });
 }

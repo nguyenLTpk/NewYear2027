@@ -268,13 +268,22 @@ const INK = '#160b12';
 /** Vertical centre of the writing. */
 const CENTER = 0.45;
 
-/** A sheet of red paper that Mùi writes on. `draw(p)` can be called with a rising p to animate the brush. */
+const HOOVES = 4;
+
+/**
+ * A sheet of red paper that Mùi writes on. `draw(1)` gives the finished sheet at once; `writeSlowly` goes through the same
+ * steps (ink, splash, hooves, seal) one after the other, so both end with the same picture.
+ */
 export class Sheet {
   private dabs: Dab[];
   private done = 0;
   private g: CanvasRenderingContext2D;
   private rnd: () => number;
-  private extras = false;
+  private splashed = false;
+  private steps = 0;
+  private sealed = false;
+  /** The paper under the seal while the seal is still in the air. */
+  private under: HTMLCanvasElement | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly w: WrittenWord) {
     this.g = canvas.getContext('2d') as CanvasRenderingContext2D;
@@ -285,7 +294,16 @@ export class Sheet {
   }
 
   draw(p: number): void {
-    const to = Math.floor(this.dabs.length * clamp(p, 0, 1));
+    this.ink(p);
+    if (p < 1) return;
+    this.splash();
+    this.hooves(HOOVES);
+    this.seal(1);
+  }
+
+  /** Writes up to `p` of the strokes; never takes ink back. */
+  ink(p: number): void {
+    const to = Math.max(this.done, Math.floor(this.dabs.length * clamp(p, 0, 1)));
     const g = this.g;
     g.fillStyle = g.strokeStyle = INK;
     g.lineCap = 'round';
@@ -318,13 +336,12 @@ export class Sheet {
     }
     g.globalAlpha = 1;
     this.done = to;
-    if (p >= 1 && !this.extras) {
-      this.extras = true;
-      this.finish();
-    }
   }
 
-  private finish(): void {
+  /** What flies off the brush when the word is finished, and the date. */
+  splash(): void {
+    if (this.splashed) return;
+    this.splashed = true;
     const g = this.g;
     const { width: W, height: H } = this.canvas;
     const r = this.rnd;
@@ -340,8 +357,6 @@ export class Sheet {
         g.ellipse(d.x + Math.cos(a) * far, d.y + Math.sin(a) * far, s * (1 + r()), s, a, 0, Math.PI * 2);
         g.fill();
       }
-      // Mùi walked across it
-      for (let i = 0; i < 4; i++) hoof(g, W * (0.42 + i * 0.115), H - W * (0.145 + i * 0.018) + (i % 2 ? -1 : 1) * W * 0.042, W * 0.075, 1.35 + (r() - 0.5) * 0.35);
     } else if (this.w.style === 'perfect') {
       for (let i = 0; i < 9; i++) {
         const d = this.dabs[this.dabs.length - 1 - Math.floor(r() * this.dabs.length * 0.12)];
@@ -350,11 +365,49 @@ export class Sheet {
         g.fill();
       }
     }
-    // seal: two horns on gold
+    g.fillStyle = '#ffdf8e';
+    g.font = `700 ${W * 0.036}px ${FONT}`;
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText('Đinh Mùi 2027', W * 0.1, H - W * 0.13);
+  }
+
+  /** Only the smudged hand: Mùi walks across the sheet, `n` prints so far. */
+  hooves(n: number): void {
+    if (this.w.style !== 'over') return;
+    const { width: W, height: H } = this.canvas;
+    this.g.fillStyle = INK;
+    for (; this.steps < Math.min(n, HOOVES); this.steps++) {
+      const i = this.steps;
+      hoof(this.g, W * (0.42 + i * 0.115), H - W * (0.145 + i * 0.018) + (i % 2 ? -1 : 1) * W * 0.042, W * 0.075, 1.35 + (this.rnd() - 0.5) * 0.35);
+    }
+  }
+
+  /** Two horns on gold. `k` = 0 in the air, 1 pressed on the paper. */
+  seal(k: number): void {
+    if (this.sealed) return;
+    const g = this.g;
+    const { width: W, height: H } = this.canvas;
     const s = W * 0.1;
+    const half = Math.ceil(s * 1.15);
+    const x0 = Math.floor(W * 0.84) - half;
+    const y0 = Math.floor(H - W * 0.17) - half;
+    if (this.under) g.drawImage(this.under, x0, y0);
+    else if (k < 1) {
+      this.under = document.createElement('canvas');
+      this.under.width = this.under.height = half * 2;
+      this.under.getContext('2d')?.drawImage(this.canvas, -x0, -y0);
+    }
+    if (k >= 1) {
+      this.sealed = true;
+      this.under = null;
+    }
     g.save();
+    g.globalAlpha = clamp(k * 2, 0, 1);
     g.translate(W * 0.84, H - W * 0.17);
     g.rotate(-0.05);
+    const z = lerp(1.9, 1, clamp(k, 0, 1));
+    g.scale(z, z);
     g.fillStyle = '#ffd566';
     g.fillRect(-s / 2, -s / 2, s, s);
     g.strokeStyle = '#b81a17';
@@ -367,24 +420,63 @@ export class Sheet {
       g.stroke();
     }
     g.restore();
-    g.fillStyle = '#ffdf8e';
-    g.font = `700 ${W * 0.036}px ${FONT}`;
-    g.textAlign = 'left';
-    g.textBaseline = 'middle';
-    g.fillText('Đinh Mùi 2027', W * 0.1, H - W * 0.13);
   }
 }
 
-/** Animates the brush; returns a stop function. */
-export function writeSlowly(sheet: Sheet, seconds: number, done?: () => void): () => void {
-  let raf = 0;
+/** How each hit moves the brush: only the pace differs, the strokes and tone marks are the same as on a still sheet. */
+const RHYTHM: Record<Outcome, { ink: number; pace: (t: number) => number }> = {
+  // one breath: gathers speed, then glides out through the closing sweep
+  perfect: { ink: 0.95, pace: (t) => t * t * (3 - 2 * t) },
+  good: { ink: 1.25, pace: (t) => t },
+  // stops and starts, never backwards
+  weak: { ink: 1.4, pace: (t) => t + (0.94 * Math.sin(t * Math.PI * 10)) / (Math.PI * 10) },
+  // skids in and runs out of grip
+  over: { ink: 0.9, pace: (t) => 1 - (1 - t) * (1 - t) },
+};
+const HOOF_TIME = 0.11;
+const SEAL_TIME = 0.24;
+
+/** Seconds the brush itself is moving. */
+export const inkTime = (o: Outcome): number => RHYTHM[o].ink;
+/** Seconds until the seal is down; stays under 1.8 for every hand. */
+export const writingTime = (o: Outcome): number => RHYTHM[o].ink + (o === 'over' ? HOOVES * HOOF_TIME : 0) + SEAL_TIME;
+
+export interface Writing {
+  /** Gives up where it is (the sheet is leaving the screen). */
+  stop(): void;
+  /** Jumps to the finished sheet. */
+  finish(): void;
+}
+
+/** Writes the sheet in the rhythm of its hit; `done` runs once, when the seal lands. */
+export function writeSlowly(sheet: Sheet, done?: () => void): Writing {
+  const { ink, pace } = RHYTHM[sheet.w.style];
+  const total = writingTime(sheet.w.style);
   const t0 = performance.now();
+  let raf = 0;
+  let over = false;
+  const stop = () => {
+    over = true;
+    cancelAnimationFrame(raf);
+  };
+  const finish = () => {
+    if (over) return;
+    stop();
+    sheet.draw(1);
+    done?.();
+  };
   const tick = (now: number) => {
-    const p = Math.min(1, (now - t0) / (seconds * 1000));
-    sheet.draw(p);
-    if (p < 1) raf = requestAnimationFrame(tick);
-    else done?.();
+    const t = Math.max(0, now - t0) / 1000;
+    if (t >= total) return finish();
+    sheet.ink(t < ink ? pace(t / ink) : 1);
+    if (t >= ink) {
+      sheet.splash();
+      sheet.hooves(Math.floor((t - ink) / HOOF_TIME) + 1);
+    }
+    const k = (t - total + SEAL_TIME) / SEAL_TIME;
+    if (k > 0) sheet.seal(k * k);
+    raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
-  return () => cancelAnimationFrame(raf);
+  return { stop, finish };
 }

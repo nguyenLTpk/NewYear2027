@@ -41,6 +41,7 @@ export class AudioEngine {
   private seq: { timer: number; next: number; step: number; bar: number } | null = null;
   private musicWet: GainNode | null = null;
   private sfxWet: GainNode | null = null;
+  private swish: GainNode | null = null;
 
   get ready(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
@@ -641,8 +642,52 @@ export class AudioEngine {
     this.out(env, 0.2);
     src.start(t, Math.random());
     src.stop(t + duration + 0.05);
-    this.pluck(523.25, duration * 0.95, 0.1, 1.8);
-    this.bell(2093, duration, 0.035);
+    this.swish = env;
+  }
+
+  /** The gold seal lands on the paper; a brush that was cut short goes quiet. */
+  stamp(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.swish) {
+      this.swish.gain.cancelScheduledValues(ctx.currentTime);
+      this.swish.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+      this.swish = null;
+    }
+    this.drum(0, 0.34, 120);
+    this.pluck(523.25, 0.03, 0.1, 1.8);
+    this.bell(2093, 0.03, 0.045);
+  }
+
+  /** "Hắt xì!": a short puff of air over a falling squeak. */
+  sneeze(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(3400, t);
+    bp.frequency.exponentialRampToValueAtTime(1100, t + 0.22);
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(720, t);
+    o.frequency.exponentialRampToValueAtTime(260, t + 0.2);
+    for (const [node, g] of [[bp, 0.22], [o, 0.1]] as const) {
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(g, t + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      node.connect(env);
+      this.out(env, 0.25);
+    }
+    src.connect(bp);
+    src.start(t, Math.random());
+    src.stop(t + 0.3);
+    o.start(t);
+    o.stop(t + 0.3);
   }
 
   /** The calendar breaking: a dry crack, falling clay and a spray of bright pings. */

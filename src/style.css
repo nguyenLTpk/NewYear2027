@@ -50,11 +50,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .from { white-space: pre-line; line-height: 1.45; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 .sig { display: flex; align-items: center; gap: 12px; }
 .gift { flex: none; width: 74px; border-radius: 4px; rotate: -3deg; box-shadow: 0 3px 10px #7a2a1055; }
+.twin { flex: none; border-radius: 4px; rotate: 3deg; box-shadow: 0 3px 10px #7a2a1055; }
+.sig.duo { gap: 10px; }
+.sig.duo canvas { width: 62px; }
 .got { position: absolute; top: calc(60px + var(--st)); left: 24px; right: 24px; display: grid; justify-items: center; gap: 12px; }
 .paper { width: min(74vw, 30vh); height: auto; rotate: -1.5deg; border-radius: 3px; box-shadow: 0 6px 22px #7a2a1055; animation: unroll 0.45s cubic-bezier(0.3, 0.9, 0.3, 1) both; }
 @keyframes unroll { from { clip-path: inset(0 0 100% 0); translate: 0 -14px; } to { clip-path: inset(-30px); } }
 .say { max-width: 330px; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.4; text-shadow: 0 0 6px #fff0c4, 0 0 14px #ffe9b4; animation: rise 0.5s 1s both; }
 .say b { display: block; font-size: 17px; font-weight: 900; }
+.quick .say { animation-delay: 0s; }
 .acts { position: absolute; left: 16px; right: 16px; bottom: calc(16px + var(--sb)); display: grid; gap: 10px; animation: rise 0.5s 0.25s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
 .pair, .send { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .streak { justify-self: center; padding: 5px 14px; border-radius: 99px; background: var(--ink); color: var(--gold); font-size: 15px; font-weight: 700; }
@@ -62,8 +66,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .btn { min-height: 50px; padding: 8px 14px; border-radius: 14px; background: #fffaf0; color: var(--ink); font-size: 16px; font-weight: 700; pointer-events: auto; transition: transform 0.1s; }
 .btn:active { transform: scale(0.97); }
 .btn.main { background: var(--red); color: #fff; font-weight: 900; }
-.acts .main { min-height: 58px; font-size: 19px; }
+.acts .main { min-height: 58px; font-size: 19px; overflow-wrap: anywhere; }
+.acts .main.long { font-size: 16px; line-height: 1.25; }
 .btn:disabled { opacity: 0.55; cursor: default; }
+
+/* ── the spring scene beside Mùi ── */
+#spring { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
+#spring.on { opacity: 1; }
+/* Mùi's speech bubble: above its head, or `foot` = in the narrow space beside it. The outline is a shadow, so it takes no room. */
+.tip { position: absolute; width: max-content; padding: 7px 12px; border-radius: 14px; background: #fffdf6; color: var(--ink); font-size: 16px; font-weight: 900; line-height: 1.25; text-align: center; text-wrap: balance; box-shadow: 0 0 0 2.5px var(--ink), 0 6px 14px #7a2a1055; transform-origin: var(--tail, 50%) 130%; animation: tip 0.3s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes tip { from { transform: scale(0.6); opacity: 0; } }
+.tip::before, .tip::after { content: ''; position: absolute; left: var(--tail, 50%); top: 100%; translate: -50% 0; border-style: solid; border-color: transparent; }
+.tip::before { border-width: 14px 10px 0; border-top-color: var(--ink); }
+.tip::after { border-width: 10px 7px 0; border-top-color: #fffdf6; margin-top: -0.5px; }
+.tip.foot { padding: 5px 7px; border-radius: 10px; font-size: 13px; font-weight: 700; box-shadow: 0 0 0 2px var(--ink), 0 3px 8px #7a2a1044; transform-origin: 110% 50%; }
+.tip.foot::before, .tip.foot::after { left: 100%; top: 50%; translate: 0 -50%; margin: 0; border-color: transparent; }
+.tip.foot::before { border-width: 7px 0 7px 8px; border-left-color: var(--ink); }
+.tip.foot::after { border-width: 5px 0 5px 5px; border-left-color: #fffdf6; }
 
 /* ── writing a wish ── */
 .sheet { position: absolute; left: 0; right: 0; bottom: var(--kb, 0px); max-height: min(calc(var(--vh, 100vh) * 0.86), 620px); overflow-y: auto; overscroll-behavior: contain; padding: 6px 16px calc(14px + var(--sb)); border-radius: 22px 22px 0 0; background: var(--cream); color: var(--ink); pointer-events: auto; animation: sheet 0.32s cubic-bezier(0.2, 0.9, 0.3, 1); }
@@ -136,6 +155,7 @@ body.dawn { background: linear-gradient(#fff0c4, #ffd884 55%, #ff9a5a) fixed; }
   .ask div { margin-right: 0; }
   .dare { justify-self: start; }
   .gift { width: 104px; }
+  .sig.duo canvas { width: 88px; }
   .streak { justify-self: start; }
   .sheet { left: auto; right: 32px; bottom: 32px; width: 440px; border-radius: 22px; padding: 12px 24px 24px; max-height: calc(100vh - 64px); }
   .edit .send { bottom: -24px; margin: 0 -24px -24px; padding: 8px 24px 24px; }
@@ -159,6 +179,7 @@ body.dawn { background: linear-gradient(#fff0c4, #ffd884 55%, #ff9a5a) fixed; }
   .ask div { margin-top: 6px; }
   .ask button { min-height: 44px; }
   .gift { width: 58px; }
+  .sig.duo canvas { width: 52px; }
 }
 /* phone held sideways: words and sheet take one half, Mùi the other */
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
@@ -181,6 +202,6 @@ body.dawn { background: linear-gradient(#fff0c4, #ffd884 55%, #ff9a5a) fixed; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pop, .words, .acts, .sheet, .paper, .say { animation-duration: 0.01s; animation-delay: 0s; }
-  .pop { animation: none; }
-  .flat { transition: none; }
+  .pop, .tip { animation: none; }
+  .flat, #spring { transition: none; }
 }

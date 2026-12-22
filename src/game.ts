@@ -37,6 +37,17 @@ export const WEAK_BELOW = 0.42;
 export const PHOTO_W = 864;
 export const PHOTO_H = 1080;
 const HOME = new THREE.Vector3(0.05, 0, 0.95);
+const HOME_YAW = 0.24;
+
+/** Taps on Mùi after a round go through these in turn; seconds each one lasts. */
+const REACTIONS = { bell: 0.8, wiggle: 0.9, sneeze: 1.05 } as const;
+type Reaction = keyof typeof REACTIONS;
+const TURNS = Object.keys(REACTIONS) as Reaction[];
+
+/** How Mùi joins in with the spring scene; seconds each one lasts. The big ones are not cut short by the small ones. */
+const ACTS = { invite: 1.7, look: 1.1, breeze: 1, nod: 0.3, cheer: 1.7, dance: 3, miss: 1.7 } as const;
+export type Act = keyof typeof ACTS;
+const BIG: readonly Act[] = ['cheer', 'dance', 'miss'];
 
 interface Shot {
   /** World focus, where it sits on screen (NDC), and how much world must fit around it. */
@@ -78,6 +89,8 @@ export class Game implements Play {
   readonly cal: CalendarBlock;
   private stage: Stage;
   private confetti: Confetti;
+  /** Its own small handful, so a sneeze does not restart the petals still falling from the hit. */
+  private sneeze = new Confetti(40);
   private dust = new Dust();
   private env: THREE.Texture;
 
@@ -113,6 +126,10 @@ export class Game implements Play {
   private yawTo = 1.15;
   private calMove: ((dt: number) => void) | null = null;
   private idleT = 0;
+  /** What Mùi is doing about the last tap. */
+  private react: { kind: Reaction; t: number; fired: boolean } | null = null;
+  private pokes = 0;
+  private playing: { kind: Act; t: number; dir: number } | null = null;
   private stepPhase = 0;
   private cur: Shot = { f: new THREE.Vector3(0.2, 1.2, 0.2), nx: 0, ny: -0.1, w: 4.4, h: 5, el: 0.27, az: 0 };
   private disc = new THREE.Vector3(0, 0.1, 0.5);
@@ -174,7 +191,7 @@ export class Game implements Play {
     this.cal.root.rotation.y = CAL_YAW;
     this.scene.add(this.cal.root, this.mui.root, this.dust.points);
     this.confetti = new Confetti(260);
-    this.scene.add(this.confetti.mesh);
+    this.scene.add(this.confetti.mesh, this.sneeze.mesh);
     this.mui.root.position.copy(START);
     this.mui.root.scale.setScalar(1.08);
     this.ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -188,14 +205,14 @@ export class Game implements Play {
     this.cal.prepare(12, 0, 0);
     const shard = this.cal.shardMesh;
     if (shard) shard.visible = true;
-    this.confetti.mesh.visible = true;
+    this.confetti.mesh.visible = this.sneeze.mesh.visible = true;
     try {
       await Promise.race([this.renderer.compileAsync(this.scene, this.camera), new Promise((r) => window.setTimeout(r, 2500))]);
     } catch {
       /* compile lazily */
     }
     if (shard) shard.visible = false;
-    this.confetti.mesh.visible = false;
+    this.confetti.mesh.visible = this.sneeze.mesh.visible = false;
   }
 
   start(): void {
@@ -223,6 +240,7 @@ export class Game implements Play {
   setText(text: string, header: string, kind: Scenery): void {
     this.cal.setText(text, header, kind);
     this.confetti.setWord(kind === 'word');
+    this.sneeze.setWord(kind === 'word');
     this.stage.setScenery(kind);
     if (this.wipe === 0) this.stage.setDawn(0);
   }
@@ -276,6 +294,155 @@ export class Game implements Play {
     this.wipeT = Math.max(this.wipeT, 0.7);
   }
 
+  /** A tap at CSS pixel (x, y) once the round is over. True when it landed on Mùi. */
+  poke(x: number, y: number): boolean {
+    if (this.phase !== 'done') return false;
+    ray.setFromCamera(tmp2.set((x / this.width) * 2 - 1, 1 - (y / this.height) * 2), this.camera);
+    ball.center.copy(this.mui.root.position).setY(this.mui.root.position.y + 1.02);
+    return ray.ray.intersectsSphere(ball) && this.pet();
+  }
+
+  /** Mùi reacts to a tap, wherever it came from (finger, pointing hand, keyboard). */
+  pet(): boolean {
+    if (this.phase !== 'done') return false;
+    if (this.react) return true; // one thing at a time
+    this.endAct();
+    const kind = TURNS[this.pokes++ % TURNS.length];
+    this.react = { kind, t: 0, fired: false };
+    const m = this.mui;
+    if (kind === 'bell') {
+      m.ring(this.reduced ? 0.25 : 1);
+      [1568, 2093, 1760].forEach((f, i) => this.audio.bell(f, i * 0.11, 0.09));
+    } else if (kind === 'wiggle') {
+      if (!this.reduced) m.punch(1.6);
+      this.audio.bleat();
+    }
+    return true;
+  }
+
+  private updateReact(dt: number): void {
+    const r = this.react;
+    if (!r) return;
+    const m = this.mui;
+    r.t += dt;
+    const left = 1 - r.t / REACTIONS[r.kind];
+    if (left <= 0) {
+      this.react = null;
+      this.idleT = 0;
+      m.headPitch = 0;
+      m.face = 'happy';
+      this.yawTo = HOME_YAW;
+      return;
+    }
+    // reduced motion: a small tilt or nod says the same thing
+    if (r.kind === 'bell') m.headRoll = this.reduced ? 0.1 : Math.sin(r.t * 17) * 0.26 * left;
+    else if (r.kind === 'wiggle') {
+      m.headRoll = this.reduced ? -0.12 : Math.sin(r.t * 15 + 1) * 0.24 * left;
+      if (!this.reduced) this.yawTo = HOME_YAW + Math.sin(r.t * 15) * 0.55 * left;
+    } else {
+      const k = this.reduced ? 0.25 : 1;
+      m.headRoll = 0;
+      m.headPitch = (r.t < 0.5 ? -0.48 : r.t < 0.72 ? 0.5 : 0) * k;
+      m.face = r.t < 0.5 ? 'focus' : 'happy';
+      if (r.t >= 0.5 && !r.fired) {
+        r.fired = true;
+        this.audio.sneeze();
+        if (this.reduced) return;
+        m.punch(3);
+        v2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+        v1.copy(m.root.position).addScaledVector(v2, 0.8);
+        v1.y += 1.15;
+        this.sneeze.burst(v1, v2, 0.3, 1);
+      }
+    }
+  }
+
+  /* ── spring scene ── */
+
+  /** Mùi at rest in CSS pixels, measured at its place on the tray so hops and head tilts do not move the layout. */
+  seat(): { x0: number; x1: number; y0: number; y1: number } {
+    const at = (y: number) => {
+      v1.copy(HOME).setY(y).project(this.camera);
+      return { x: (v1.x * 0.5 + 0.5) * this.width, y: (0.5 - v1.y * 0.5) * this.height };
+    };
+    const low = at(0);
+    const top = at(1.98);
+    const half = ((low.y - top.y) / 1.98) * 0.78;
+    return { x0: low.x - half, x1: low.x + half, y0: top.y, y1: low.y };
+  }
+
+  /** Something happened around Mùi. Only once the round is over; a tap on Mùi itself always goes first. */
+  act(kind: Act, dir = 1): void {
+    if (this.phase !== 'done') return;
+    const big = BIG.includes(kind);
+    if (!big && (this.react || (this.playing && BIG.includes(this.playing.kind)))) return;
+    this.react = null;
+    this.endAct();
+    this.playing = { kind, t: 0, dir };
+    const m = this.mui;
+    const k = this.reduced ? 0.25 : 1;
+    if (kind === 'invite' || kind === 'cheer' || kind === 'dance') m.ring(k);
+    else if (kind === 'nod') m.ring(0.6 * k);
+    else if (kind === 'breeze' && !this.reduced) m.punch(1.2);
+    else if (kind === 'miss') {
+      m.face = 'dizzy';
+      m.punch(this.reduced ? 0.6 : 4);
+    }
+  }
+
+  /** Petals over the whole scene when a branch is in full bloom. */
+  celebrate(): void {
+    if (this.phase !== 'done' || this.reduced) return;
+    this.confetti.burst(v1.copy(HOME).setY(1.5), v2.set(0, 1, 0), 0.6, 0.55);
+  }
+
+  private endAct(): void {
+    if (!this.playing) return;
+    this.playing = null;
+    const m = this.mui;
+    m.headPitch = m.splay = m.cue = 0;
+    m.face = 'happy';
+    this.yawTo = HOME_YAW;
+    this.idleT = 0;
+  }
+
+  private updateAct(dt: number): void {
+    const a = this.playing;
+    if (!a) return;
+    const was = a.t;
+    a.t += dt;
+    if (a.t >= ACTS[a.kind]) return this.endAct();
+    const m = this.mui;
+    const soft = this.reduced;
+    const u = Math.sin((a.t / ACTS[a.kind]) * Math.PI);
+    const passed = (t: number) => was < t && a.t >= t;
+    if (a.kind === 'invite') {
+      m.headRoll = (soft ? 0.14 : 0.34) * u;
+      m.headPitch = -0.1 * u;
+      m.cue = soft ? 0.5 : 0.5 - 0.5 * Math.cos(a.t * 11);
+      if (passed(0.75)) m.ring(soft ? 0.2 : 0.9);
+    } else if (a.kind === 'look') {
+      m.headPitch = (soft ? -0.12 : -0.32) * u;
+      m.headRoll = 0.1 * a.dir * u;
+    } else if (a.kind === 'breeze') m.headRoll = -a.dir * (soft ? 0.08 : 0.26) * u;
+    else if (a.kind === 'nod') {
+      m.headRoll = a.dir * (soft ? 0.06 : 0.16);
+      m.cue = soft ? 0.3 : 1;
+    } else if (a.kind === 'miss') {
+      m.splay = (soft ? 0.1 : 0.5) * u;
+      m.headPitch = 0.12 * u;
+      m.headRoll = soft ? 0.1 : Math.sin(a.t * 9) * 0.2;
+    } else {
+      // cheer and dance: hop on the beat, swing from side to side
+      const beat = 0.4;
+      m.headRoll = Math.sin((a.t / beat) * Math.PI) * (soft ? 0.09 : 0.26);
+      if (soft) return;
+      this.yawTo = HOME_YAW + Math.sin((a.t / beat) * Math.PI) * (a.kind === 'dance' ? 0.6 : 0.3);
+      if (!this.hop) this.hopTo(HOME, beat * 0.92, a.kind === 'dance' ? 0.13 : 0.2, () => m.punch(1.5));
+      if (passed(beat * 2) || passed(beat * 4)) m.ring(1);
+    }
+  }
+
   private set(p: Phase): void {
     this.phase = p;
     this.hooks.onPhase(p);
@@ -290,6 +457,8 @@ export class Game implements Play {
     m.headPitch = m.headYaw = m.headRoll = m.bodyPitch = m.gait = m.scrape = m.splay = m.glow = 0;
     m.gaitSpeed = 9;
     m.face = 'normal';
+    this.react = this.playing = null;
+    m.cue = 0;
     this.charge = 0;
     this.teeter = 0;
     this.cal.mood = 'grumpy';
@@ -478,7 +647,7 @@ export class Game implements Play {
     m.headPitch = 0;
     m.bodyPitch = 0;
     m.splay = 0;
-    this.yawTo = 0.24;
+    this.yawTo = HOME_YAW;
     this.hopTo(HOME, 0.52, 0.55, () => {
       m.punch(2.6);
       m.glow = 0;
@@ -523,6 +692,7 @@ export class Game implements Play {
     this.slowHold = this.stop = this.photo = 0;
     this.calMove = null;
     this.confetti.clear();
+    this.sneeze.clear();
     this.cal.reset();
     this.relax();
     this.set('drop');
@@ -615,6 +785,8 @@ export class Game implements Play {
       this.cal.look.set(damp(this.cal.look.x, -0.75, 5, dt), damp(this.cal.look.y, -0.7, 5, dt));
     } else if (this.phase === 'charge') this.updateCharge(dt);
     else if (this.phase === 'run') this.updateRun(s);
+    else if (this.react) this.updateReact(dt);
+    else if (this.playing) this.updateAct(dt);
     else if (this.phase === 'done') {
       this.idleT += dt;
       m.headRoll = Math.sin(this.idleT * 1.6) * 0.13;
@@ -644,6 +816,7 @@ export class Game implements Play {
     m.update(s, this.sim);
     this.cal.update(s, this.sim, this.floor);
     this.confetti.update(s);
+    this.sneeze.update(s);
     this.dust.update(s);
     this.stage.update(this.time);
     this.updateWipe(dt);
@@ -891,9 +1064,13 @@ export class Game implements Play {
     this.cal.dispose();
     this.stage.dispose();
     this.confetti.dispose();
+    this.sneeze.dispose();
     this.dust.dispose();
     this.env.dispose();
     this.renderer.dispose();
   }
 }
 const tmp2 = new THREE.Vector2();
+const ray = new THREE.Raycaster();
+/** Mùi as a tap target: horns, ears and belly, a little generous for thumbs. */
+const ball = new THREE.Sphere(new THREE.Vector3(), 0.9);

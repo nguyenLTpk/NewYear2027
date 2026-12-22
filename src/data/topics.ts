@@ -59,4 +59,7 @@ export const TOPICS: readonly Topic[] = [
   { circle: 'work', leave: 'Email gửi thiếu file', wish: 'Năm mới gửi là đủ, kiểm là đúng, xong việc là được nghỉ ngơi trọn vẹn.' },
 ];
 
+/** First draft of a reply: suits any age and relation, and repeats nothing from the wish that was received. */
+export const REPLY: Topic = { circle: 'all', leave: 'Nỗi buồn năm cũ', wish: 'Cảm ơn vì lời chúc thật ấm lòng. Chúc năm mới bình an, khỏe mạnh và thật nhiều niềm vui!' };
+
 export const topicsFor = (c: Circle): readonly Topic[] => TOPICS.filter((t) => t.circle === c);

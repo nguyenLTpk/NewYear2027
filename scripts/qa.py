@@ -1,5 +1,5 @@
 """Automated acceptance checks. Usage: python scripts/qa.py <url of `npm run dev`> [group ...]
-Groups: layout, input, soak, perf, edge, gift, compose, share, word, people, dare, replay, season, fallback, load. Default: all of them."""
+Groups: layout, input, soak, perf, edge, gift, compose, share, word, people, dare, replay, reply, brush, pet, discover, spring, season, fallback, load. Default: all of them."""
 import base64, io, json, os, re, sys, time, traceback
 from PIL import Image
 from playwright.sync_api import sync_playwright
@@ -564,6 +564,478 @@ def replay(b):
     check("streak counts every perfect hit", g.evaluate("__mui.streak") == 12, g.evaluate("__mui.streak"))
     play(g, "good")
     check("a non-perfect hit resets the streak", g.evaluate("__mui.streak") == 0)
+    g.context.close()
+
+
+def unlink(url):
+    code = url.split("m=")[1]
+    return json.loads(base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)))
+
+
+def copied(g):
+    """Copies the draft's link, returns its data and goes back to editing."""
+    g.click(".edit [data-a=copy]")
+    g.wait_for_selector(".sent:not([hidden])")
+    d = unlink(g.input_value(".url"))
+    g.click("[data-a=edit]")
+    return d
+
+
+BUTTONS = "[...document.querySelectorAll('.result button')].filter(b=>b.checkVisibility()).length"
+
+
+@group
+def reply(b):
+    g = page(b, query=link("Minh", "Lan", "Chuyện riêng cũ", "Bí mật nhé", "vui-p"))
+    finish(g)
+    main = ".acts [data-a=compose]"
+    check("a named gift can be answered, still three buttons", g.inner_text(main) == "Chúc lại Minh" and g.evaluate(BUTTONS) == 3, g.inner_text(main))
+    g.click(main)
+    g.wait_for_timeout(500)
+    v = g.evaluate("['to','from','leave','wish'].map(n=>document.querySelector(`[name=${n}]`).value)")
+    thanks = v[3]
+    check("the reply swaps the names and repeats nothing received", v[:2] == ["Minh", "Lan"] and v[2] != "Chuyện riêng cũ" and "Bí mật" not in thanks and len(thanks) > 20, v)
+    check("no word yet: the received one is not sent back alone", len(copied(g)) == 5)
+    g.click("[data-a=close]")
+    g.wait_for_function("__mui.game.phase==='ready'")
+    finish(g)
+    ask(g)
+    finish(g, "good")
+    check("a word round keeps the reply button", g.inner_text(main) == "Chúc lại Minh" and g.evaluate(BUTTONS) == 3, g.inner_text(main))
+    mine = g.evaluate("__mui.written.word.id") + "-g"
+    g.click(main)
+    g.wait_for_timeout(500)
+    g.evaluate("__mui.view.setBest(5)")
+    g.evaluate("document.querySelector('[data-circle=\"4\"]').click()")
+    check("a reply never offers a challenge", not g.is_visible(".bet"))
+    g.evaluate("document.querySelector('[data-circle=\"0\"]').click()")
+    d = copied(g)
+    check("the reply carries the new word and the received one", len(d) == 8 and d[1:3] == ["Lan", "Minh"] and d[5:] == [mine, 0, "vui-p"], d)
+    answer = d
+    g.fill("[name=to]", "Hoa")
+    d = copied(g)
+    check("another name: the received word stays behind", len(d) == 6 and d[2] == "Hoa" and d[5] == mine, d)
+    g.fill("[name=to]", "Minh")
+    check("the same name again: the pair is back", copied(g)[5:] == [mine, 0, "vui-p"])
+    g.fill("[name=wish]", "Câu này tự viết!")
+    g.fill("[name=to]", "Hoa")
+    check("a typed wish survives a change of name", g.input_value("[name=wish]") == "Câu này tự viết!")
+    g.click(".edit [data-a=copy]")
+    g.wait_for_selector(".sent:not([hidden])")
+    g.click("[data-a=next]")
+    g.fill("[name=to]", "Minh")
+    d = copied(g)
+    check("'Chúc người tiếp theo' leaves the reply behind", len(d) == 5 and d[1] == "Lan" and d[4] not in (thanks, "Câu này tự viết!"), d)
+    check("clean console", not g.logs, g.logs[:3] or "")
+    g.context.close()
+    # the thank-you written for the sender does not travel to somebody else
+    g = page(b, query=link("Minh", "Lan", "Nỗi buồn cũ", "Vui nhé"))
+    finish(g)
+    g.click(main)
+    g.wait_for_timeout(500)
+    g.fill("[name=to]", "Hoa")
+    check("another name: the thank-you is replaced", g.input_value("[name=wish]") not in ("", thanks), g.input_value("[name=wish]"))
+    g.fill("[name=to]", "Minh")
+    check("the same name again: the thank-you is back", g.input_value("[name=wish]") == thanks)
+    # preview: the reply is on the calendar now, the next answer still goes to Minh
+    g.click(".edit [data-a=copy]")
+    g.wait_for_selector(".sent:not([hidden])")
+    g.click("[data-a=try]")
+    g.wait_for_function("__mui.game.phase==='ready'")
+    finish(g)
+    check("previewing the reply shows the recipient's view", g.inner_text(".result .to") == "Minh ơi," and g.inner_text(main) == "Nhờ Mùi chúc một người", g.inner_text(main))
+    ask(g)
+    finish(g, "good")
+    check("after a preview the reply still answers the received gift", g.inner_text(main) == "Chúc lại Minh", g.inner_text(main))
+    g.context.close()
+    for who, q in (("no link", ""), ("no sender name", link("", "Lan", "Nỗi buồn cũ", "Vui nhé"))):
+        g = page(b, query=q)
+        finish(g)
+        check(f"{who}: the usual button", g.inner_text(main) == "Nhờ Mùi chúc một người", g.inner_text(main))
+        g.context.close()
+    for w, h in SIZES + TURNED:
+        g = page(b, w, h, link(*answer[1:]))
+        finish(g)
+        r = g.evaluate("""(()=>{const q=s=>document.querySelector(s).getBoundingClientRect();const a=q('.gift'),t=q('.twin'),w=q('.words'),c=q('.acts');
+          return {a:a.width,t:t.width,gap:t.left-a.right,right:Math.max(t.right,w.right),bottom:Math.max(w.bottom,t.bottom),acts:c.top}})()""")
+        check(f"{w}x{h} both words are visible side by side", r["a"] >= 48 and r["t"] >= 48 and r["gap"] > 0 and r["right"] <= w and r["bottom"] <= r["acts"], {k: round(x) for k, x in r.items()})
+        if w == 390:
+            check("the second label names the received word", "Vui" in g.get_attribute(".twin", "aria-label") and g.evaluate(BUTTONS) == 3)
+            g.click("[data-a=photo]")
+            g.wait_for_selector(".viewer img[src]")
+            g.wait_for_timeout(300)
+            size = g.evaluate("(()=>{const i=document.querySelector('.viewer img');return [i.naturalWidth,i.naturalHeight,i.alt]})()")
+            check("the viewer shows both words in one picture", size[:2] == [1080, 1350] and " và " in size[2], size)
+        check(f"{w}x{h} clean console", not g.logs, g.logs[:3] or "")
+        g.context.close()
+    g = page(b, query=link("Minh", "Lan", "Nỗi buồn cũ", "Vui nhé", "", 0, "vui-p"))
+    finish(g)
+    check("a received word without a new one is ignored", not g.is_visible(".twin") and not g.is_visible(".gift") and not g.logs, g.logs[:2] or "")
+    for extra in (["an-p", 0, "zzz-p"], ["an-p", 0, 7], ["an-p", 0, "vui-p<b>"]):
+        x = g.evaluate("q=>import('/src/share/gift.ts').then(m=>{const r=m.readGift(q);return [r.word.word.id,r.pair]})", link("Minh", "Lan", "Nỗi buồn cũ", "Vui nhé", *extra))
+        check(f"forged pair {extra} is ignored", x == ["an", None], x)
+    g.context.close()
+
+
+@group
+def brush(b):
+    spy = "navigator.vibrate=()=>{window.buzz=(window.buzz||0)+1;return true};"
+    g = page(b, init=spy)
+    times = g.evaluate("import('/src/share/brush.ts').then(B=>Object.fromEntries(['perfect','good','weak','over'].map(o=>[o,B.writingTime(o)])))")
+    check("four rhythms, all within 1.8 s", max(times.values()) <= 1.8 and len(set(times.values())) == 4, {k: round(x, 2) for k, x in times.items()})
+    r = g.evaluate("""async()=>{const B=await import('/src/share/brush.ts'),D=await import('/src/data/words.ts');const out={};
+      const mk=(id,style)=>{const c=document.createElement('canvas');c.width=360;c.height=375;c.getContext('2d',{willReadFrequently:true});return new B.Sheet(c,{word:D.wordById(id),style})};
+      const px=(s,x=0,y=0,w=360,h=375)=>s.canvas.getContext('2d').getImageData(x,y,w,h).data;
+      const diff=(a,b)=>{let n=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>60)n++;return n};
+      const seal=[284,295,36,36];
+      await Promise.all([['perfect','nhan'],['good','tho'],['weak','khoe'],['over','ben']].map(async([o,id])=>{
+        const still=mk(id,o);still.draw(1);const s=mk(id,o);const bare=px(s,...seal);let n=0,early=null;const t=performance.now();
+        await new Promise(res=>{B.writeSlowly(s,()=>{n++;res()});setTimeout(()=>early=diff(px(s,...seal),bare),B.inkTime(o)*500)});
+        const ms=performance.now()-t;await new Promise(r=>setTimeout(r,120));
+        out[o]={ms,n,early,landed:diff(px(s,...seal),bare),same:diff(px(s),px(still))}}));
+      const s=mk('an','over');s.ink(1);s.splash();const steps=[];for(let i=0;i<=4;i++){s.hooves(i);const d=px(s,130,280,150,90);let k=0;for(let j=0;j<d.length;j+=4)if(d[j]<90)k++;steps.push(k)}
+      out.steps=steps;return out}""")
+    steps = r.pop("steps")
+    check("written slowly or at once: the same letters, marks and seal", all(x["same"] < 20 for x in r.values()), {k: x["same"] for k, x in r.items()})
+    check("the seal lands last, once, on time", all(x["n"] == 1 and x["early"] < 300 < x["landed"] and x["ms"] < 1900 for x in r.values()), {k: [round(x["ms"]), x["early"], x["landed"]] for k, x in r.items()})
+    check("hoofprints appear one after the other", all(x < y for x, y in zip(steps, steps[1:])), steps)
+    finish(g)
+    ask(g)
+    finish(g, "over")
+    g.wait_for_selector(".got[data-ink=done]", timeout=3000)
+    # an explicit function: Playwright calls whatever function an expression evaluates to, which would stamp once here
+    g.evaluate("()=>{window.stamps=0;window.buzz=0;const s=__mui.audio.stamp.bind(__mui.audio);__mui.audio.stamp=()=>{stamps++;s()}}")
+    # started and tapped in one task, so a slow machine cannot finish the word first
+    skipped = g.evaluate("""()=>{__mui.view.showWord(__mui.written,0,false);const was=document.querySelector('.got').dataset.ink;const m=__mui.game.boxes().mui;
+      const o={pointerId:1,bubbles:true,pointerType:'touch',clientX:(m.x0+m.x1)/2,clientY:(m.y0+m.y1)/2};const c=document.querySelector('#scene');
+      c.dispatchEvent(new PointerEvent('pointerdown',o));c.dispatchEvent(new PointerEvent('pointerup',o));return [was,document.querySelector('.got').dataset.ink,stamps,buzz,__mui.game.react===null]}""")
+    check("a tap finishes the word at once, with one stamp, and is not also a tap on Mùi", skipped == ["writing", "done", 1, 1, True], skipped)
+    g.wait_for_timeout(1900)
+    check("the seal does not land twice", g.evaluate("[stamps,buzz]") == [1, 1] and not g.logs, g.logs[:2] or "")
+    g.context.close()
+    g = page(b, init=spy, reduced_motion="reduce")
+    finish(g)
+    ask(g)
+    finish(g, "over")
+    still = g.evaluate("(()=>{window.stamps=0;window.buzz=0;__mui.audio.stamp=()=>stamps++;__mui.view.showWord(__mui.written,0,__mui.game.reduced);return [__mui.game.reduced,document.querySelector('.got').dataset.ink,stamps,buzz]})()")
+    check("reduced motion: the finished word is simply there", still == [True, "done", 0, 0], still)
+    g.context.close()
+
+
+@group
+def pet(b):
+    tap = "(()=>{const m=__mui.game.boxes().mui;return [(m.x0+m.x1)/2,(m.y0+m.y1)/2]})()"
+    for mode in ("no-preference", "reduce"):
+        g = page(b, reduced_motion=mode)
+        before = g.evaluate(f"(()=>{{const p={tap};return [__mui.game.poke(...p),__mui.game.react]}})()")
+        check(f"{mode}: no reaction before the hit", before == [False, None], before)
+        finish(g)
+        g.mouse.click(4, 440)
+        check(f"{mode}: tapping beside Mùi does nothing", g.evaluate("__mui.game.react===null"))
+        # Wrapped so it returns nothing: Playwright calls a script whose value is a function, here the last spy.
+        g.evaluate("()=>{window.heard=[];for(const k of ['bell','bleat','sneeze']){const f=__mui.audio[k].bind(__mui.audio);__mui.audio[k]=(...a)=>{heard.push(k);f(...a)}}}")
+        check(f"{mode}: no sound before the first tap", g.evaluate("heard") == [], g.evaluate("heard"))
+        kinds = []
+        turn = petals = 0
+        for _ in range(4):
+            g.mouse.click(*g.evaluate(tap))
+            kinds.append(g.evaluate("__mui.game.react&&__mui.game.react.kind"))
+            m = g.evaluate("""()=>new Promise(res=>{let y=0,p=0;const G=__mui.game,t=performance.now();const f=()=>{y=Math.max(y,Math.abs(G.mui.root.rotation.y-0.24));p=Math.max(p,G.sneeze.mesh.visible?1:0);
+              if(G.react&&performance.now()-t<4000)requestAnimationFrame(f);else res([y,p,G.react===null,G.phase,G.mui.face])};f()})""")
+            turn, petals = max(turn, m[0]), max(petals, m[1])
+            check(f"{mode}: '{kinds[-1]}' ends with Mùi at rest", m[2:] == [True, "done", "happy"], m[2:])
+        check(f"{mode}: three reactions in turn", kinds == ["bell", "wiggle", "sneeze", "bell"], kinds)
+        check(f"{mode}: each one has its sound", {"bell", "bleat", "sneeze"} <= set(g.evaluate("heard")), g.evaluate("heard"))
+        if mode == "reduce":
+            check("reduced motion: no turning, no petals", turn < 0.05 and petals == 0, [round(turn, 3), petals])
+        else:
+            check("Mùi wiggles and sneezes petals", turn > 0.1 and petals == 1, [round(turn, 3), petals])
+        g.mouse.click(*g.evaluate(tap))
+        g.evaluate("document.querySelector('[data-a=again]').click()")
+        g.wait_for_function("__mui.game.phase==='ready'", timeout=3000)
+        check(f"{mode}: a new round interrupts a reaction", g.evaluate("__mui.game.react===null") and not g.logs, g.logs[:2] or "")
+        g.context.close()
+    g = page(b)
+    g.click(".sound")
+    finish(g)
+    for _ in range(3):
+        g.mouse.click(*g.evaluate(tap))
+        g.wait_for_function("__mui.game.react===null", timeout=4000)
+    check("muted: tapping Mùi stays silent", g.evaluate("__mui.audio.ctx===null && __mui.game.pokes===3"))
+    g.context.close()
+
+
+def probe(g, ms=0):
+    """State of the spring scene after `ms` of its own time. Its clock stands still between two calls."""
+    return g.evaluate("ms=>{__mui.spring.step(ms);return __mui.spring.probe()}", ms)
+
+
+def bloom(g):
+    """Catches falling blossoms with real taps until the branch is full."""
+    for _ in range(60):
+        p = probe(g, 350)
+        if p["open"] == 5:
+            return p
+        if p["spots"]["blossoms"] and p["caught"] < 5:
+            g.mouse.click(*p["spots"]["blossoms"][0])
+    return probe(g)
+
+
+# rings the bell, listens, then answers on every beat (or not at all)
+RHYTHM = """(good)=>{const S=__mui.spring,r=S.rhythm;S.down(S.bell.x,S.bell.y);S.up(0,0);const heard=r.beats.length;let n=0;
+  while(r.phase==='listen'&&n++<900)S.update(1/60);
+  while(r.phase==='turn'&&n++<1800){if(good&&r.t>=r.beats[r.next])S.down(5,5);else S.update(1/60)}
+  S.step(0);return {turn:r.phase,level:r.level,beats:heard,window:r.window,face:__mui.game.mui.face,act:__mui.game.playing&&__mui.game.playing.kind,tip:S.probe().tip}}"""
+
+# 2D context of a copy of the spring canvas: reading the live one several times makes Chrome warn in the console
+COPY = "const copy=el=>{const t=document.createElement('canvas');t.width=el.width;t.height=el.height;const c=t.getContext('2d',{willReadFrequently:true});c.drawImage(el,0,0);return c};"
+
+# opaque pixels of the scene inside the wish, the buttons and the middle of Mùi
+SPILL = "()=>{" + COPY + """const S=__mui.spring,p=S.probe().boxes,d=S.dpr,c=copy(S.el);const n=(x0,y0,x1,y1)=>{x0=Math.max(0,x0);y0=Math.max(0,y0);
+  const a=c.getImageData(x0*d,y0*d,Math.max(1,(x1-x0)*d),Math.max(1,(y1-y0)*d)).data;let k=0;for(let i=3;i<a.length;i+=4)if(a[i])k++;return k};
+  const g=p.goat,w=(g.x1-g.x0)/4,h=(g.y1-g.y0)/4;return [n(p.words.x0,p.words.y0,p.words.x1,p.words.y1),n(p.acts.x0,p.acts.y0,p.acts.x1,p.acts.y1),n(g.x0+w,g.y0+h,g.x1-w,g.y1-h),n(0,0,innerWidth,innerHeight)]}"""
+
+
+ASK_PET = "Chạm vào Mùi nhé!"
+MUI = "(()=>{const m=__mui.game.boxes().mui;return [(m.x0+m.x1)/2,(m.y0+m.y1)/2]})()"
+TIP = "(()=>{const e=document.querySelector('.tip'),r=e.getBoundingClientRect();return e.hidden?null:[r.left,r.top,r.right,r.bottom]})()"
+# opaque pixels in a small square around a point of the spring canvas
+INK = "([x,y])=>{" + COPY + "const d=__mui.spring.dpr,a=copy(__mui.spring.el).getImageData((x-6)*d,(y-6)*d,12*d,12*d).data;let n=0;for(let i=3;i<a.length;i+=4)if(a[i]>200)n++;return n/(a.length/4)}"
+# real time from the wish being complete (its half second entrance included) to the bubble
+WAITED = """()=>new Promise(res=>{const G=__mui.game,q=s=>document.querySelector(s);let wish=0,early=false;const t0=performance.now();G.force('good');
+  const f=()=>{const t=performance.now(),tip=!q('.tip').hidden;if(!wish&&!q('.result').hidden)wish=t;if(tip&&!wish)early=true;
+  if((tip&&wish)||t-t0>15000)res([tip?Math.round(t-wish-500):99999,early]);else requestAnimationFrame(f)};f()})"""
+
+
+@group
+def discover(b):
+    long = ("Chúc năm mới bình an, đi đâu cũng gặp người tốt và nhớ gọi cho nhau nhiều nhé! " * 2)[:120]
+    for w, h in SIZES + TURNED:
+        g = page(b, w, h, link("Minh", "Lan", "Nỗi buồn cũ", long))
+        finish(g)
+        seen, bad = [], []
+        for ms in [1000, 12000] + [7000] * 6:
+            p = probe(g, ms)
+            t, o, a = g.evaluate(TIP), p["boxes"], p["hand"]
+            seen.append(p["guide"])
+            apart = t and all(t[2] <= k["x0"] + 1 or t[0] >= k["x1"] - 1 or t[3] <= k["y0"] + 1 or t[1] >= k["y1"] - 1 for k in (o["goat"], o["words"], o["acts"]))
+            if not apart or t[0] < 0 or t[1] < 0 or t[2] > w or t[3] > h:
+                bad.append([p["guide"], "bubble", t])
+            # between two blossoms there is nothing to point at
+            if a and not (0 <= a["x"] <= w and 0 <= a["y"] <= h and 0 <= a["body"][0] <= w and 0 <= a["body"][1] <= h):
+                bad.append([p["guide"], "hand", a])
+            spill = g.evaluate(SPILL)
+            if spill[:3] != [0, 0, 0]:
+                bad.append([p["guide"], "spill", spill])
+        check(f"{w}x{h} every hint keeps clear of the wish, the buttons, Mùi and the edges", not bad, bad[:3] or "")
+        check(f"{w}x{h} the tour shows each unknown thing once, then rests", seen[0] == "pet" and len(set(seen[1:7])) == 6 and set(seen[1:7]) == {"catch", "bell", "lantern", "sky", "wind", "bird"} and seen[7] == "pet" and p["calm"], seen)
+        check(f"{w}x{h} three buttons, clean console", g.evaluate(BUTTONS) == 3 and not g.logs, g.logs[:3] or "")
+        g.context.close()
+
+    g = page(b)
+    ms, early = g.evaluate(WAITED)
+    check("the bubble is there within about a second of the whole wish, never before", ms <= 1200 and not early, ms)
+    p = probe(g, 700)
+    o, a = p["boxes"]["goat"], p["hand"]
+    check("it asks for Mùi, with a hand beside it", p["tip"] == ASK_PET and a and 0 <= a["x"] - o["x1"] < 12 and o["y0"] < a["y"] < o["y1"], [p["tip"], a])
+    check("the hand is really drawn", g.evaluate(INK, a["body"]) > 0.6, g.evaluate(INK, a["body"]))
+    t = g.evaluate(TIP)
+    check("a short wish leaves room for the bubble above Mùi's head", t[3] < o["y0"] and t[0] < (o["x0"] + o["x1"]) / 2 < t[2], [round(v) for v in t])
+    g.wait_for_timeout(100)
+    g.mouse.click(*a["body"])
+    check("tapping the hand itself pets Mùi", g.evaluate("__mui.game.react?.kind") == "bell" and "pet" in probe(g)["found"])
+    p = probe(g, 2600)
+    check("then a blossom, counted from 0", p["guide"] == "catch" and "0/5" in p["tip"] and p["hand"], p["tip"])
+    n = 0
+    for _ in range(40):
+        p = probe(g, 350)
+        if p["hand"] and p["caught"] < 5:
+            g.mouse.click(p["hand"]["x"], p["hand"]["y"])
+            p = probe(g, 17)
+            n += 1
+            if p["caught"] != n or f"{n}/5" not in p["tip"]:
+                break
+        if n == 5:
+            break
+    check("each tap where the finger points counts one more, up to 5/5", n == 5 and p["caught"] == 5 and "5/5" in p["tip"], [n, p["tip"]])
+    p = probe(g, 4500)
+    check("then the bell, although the next bud is waiting", p["guide"] == "bell" and p["next"] and "chuông" in p["tip"], [p["guide"], p["tip"]])
+    r = g.evaluate(RHYTHM, True)
+    p = probe(g, 50)
+    check("no hand during the rhythm or its answer", r["turn"] == "win" and p["guide"] is None and p["hand"] is None, p["guide"])
+    p = probe(g, 9500)
+    check("only then the next bud", p["guide"] == "next", p["guide"])
+    g.mouse.click(*p["spots"]["lantern"])
+    seen = [probe(g, ms)["guide"] for ms in (15500, 7000, 7000, 7000)]
+    check("the tour skips what is known", set(seen[:3]) == {"sky", "wind", "bird"} and seen[3] == "next", seen)
+    g.evaluate("__mui.spring.step(0,true)")
+    ask(g)
+    check("no hint in a word round", not g.is_visible(".tip") and g.evaluate("__mui.spring.guide===null") and not g.logs, g.logs[:2] or "")
+    g.context.close()
+
+    # free play: starting with the blossoms is fine, and the hint follows
+    g = page(b)
+    finish(g)
+    for _ in range(20):
+        p = probe(g, 300)
+        if p["spots"]["blossoms"]:
+            g.mouse.click(*p["spots"]["blossoms"][0])
+            break
+    p = probe(g, 100)
+    check("nobody has to pet Mùi first", p["caught"] == 1 and p["guide"] == "catch" and "1/5" in p["tip"], p["tip"])
+    g.context.close()
+
+    # keyboard, muted
+    g = page(b)
+    g.click(".sound")
+    g.evaluate("document.activeElement.blur()")
+    finish(g)
+    probe(g, 500)
+    g.keyboard.press("Space")
+    check("Space pets Mùi while the hand points at it", g.evaluate("__mui.game.react?.kind") == "bell")
+    p = probe(g, 3500)
+    check("and the next hint names the key", p["guide"] == "catch" and "Space" in p["tip"], p["tip"])
+    g.keyboard.press("Space")
+    check("Space catches the blossom shown", probe(g, 50)["caught"] == 1)
+    g.wait_for_function("__mui.game.react===null", timeout=4000)
+    g.keyboard.press("m")
+    check("M pets Mùi again, all of it silent when muted", g.evaluate("__mui.game.react?.kind==='wiggle'&&__mui.audio.ctx===null") and not g.logs, g.logs[:2] or "")
+    g.context.close()
+
+    g = page(b, reduced_motion="reduce")
+    finish(g)
+    p = probe(g, 1000)
+    x = p["hand"]
+    still = g.evaluate("([x,y])=>{" + COPY + "const S=__mui.spring,d=S.dpr,s=()=>[...copy(S.el).getImageData((x-8)*d,(y-8)*d,16*d,16*d).data].join();S.step(0);const a=s();S.step(400);return a===s()}", x["body"])
+    check("reduced motion: the hand is there and stands still", p["guide"] == "pet" and p["tip"] == ASK_PET and still and g.evaluate(INK, x["body"]) > 0.6)
+    g.mouse.click(*g.evaluate(MUI))
+    p = probe(g, 2500)
+    check("reduced motion: the text does not speak of falling", p["guide"] == "catch" and "rơi" not in p["tip"] and "0/5" in p["tip"] and not g.logs, p["tip"])
+    g.context.close()
+
+
+@group
+def spring(b):
+    # layout: a 120 letter wish on every size, with everything in the air at once
+    for w, h in SIZES + TURNED:
+        g = page(b, w, h, link("Minh", "Lan", "Nỗi buồn cũ", ("Chúc năm mới bình an, đi đâu cũng gặp người tốt và nhớ gọi cho nhau nhiều nhé! " * 2)[:120]))
+        check(f"{w}x{h} nothing of the scene before the wish", not g.evaluate("__mui.spring.on") and not g.is_visible(".tip"))
+        finish(g)
+        p = probe(g, 1500)
+        s = p["spots"]
+        pts = [s["bell"], s["lantern"], s["bird"], s["next"], *s["blossoms"]]
+        clear = lambda q, k: not (k["x0"] < q[0] < k["x1"] and k["y0"] < q[1] < k["y1"])
+        check(f"{w}x{h} targets are on screen, clear of the wish and the buttons", p["ready"] and len(s["blossoms"]) > 0 and all(0 <= q[0] <= w and 0 <= q[1] <= h and clear(q, p["boxes"]["words"]) and clear(q, p["boxes"]["acts"]) for q in pts), [[round(v) for v in q] for q in pts])
+        t = g.evaluate("(()=>{const r=document.querySelector('.tip').getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]})()")
+        o = p["boxes"]
+        apart = lambda k: t[2] <= k["x0"] + 1 or t[0] >= k["x1"] - 1 or t[3] <= k["y0"] + 1 or t[1] >= k["y1"] - 1
+        check(f"{w}x{h} one readable hint, touching nothing", g.is_visible(".tip") and all(apart(o[k]) for k in ("goat", "words", "acts")) and t[0] >= 0 and t[2] <= w, [p["tip"], [round(v) for v in t]])
+        g.evaluate("()=>{const S=__mui.spring;S.wind(1);S.firework(S.right.x0+20,S.right.y0+30);S.release();S.step(900)}")
+        spill = g.evaluate(SPILL)
+        check(f"{w}x{h} petals, swallow and fireworks never cover the wish, the buttons or Mùi", spill[:3] == [0, 0, 0] and spill[3] > 500, spill)
+        check(f"{w}x{h} still three buttons, clean console", g.evaluate(BUTTONS) == 3 and not g.logs, g.logs[:3] or "")
+        g.context.close()
+
+    g = page(b)
+    finish(g)
+    p = probe(g, 6500)
+    check("left alone, Mùi invites twice by itself", p["invites"] == 2 and p["guide"] == "pet" and p["tip"] == ASK_PET and g.evaluate("__mui.game.playing?.kind") == "invite", [p["invites"], p["tip"]])
+    g.wait_for_function("__mui.game.mui.bell.scale.x>1.15&&Math.abs(__mui.game.mui.head.rotation.z)>0.05", timeout=2000)
+    check("the invitation is visible: head tilt and a swelling bell", True)
+    first = p["tip"]
+    check("the next invitation shows something else", probe(g, 10500)["tip"] != first)
+    # branches
+    p = bloom(g)
+    check("five taps open five buds, mai first", p["open"] == 5 and p["round"] == 0 and p["colors"] == 1 and p["color"] == "#ffbe1a", [p["open"], p["color"]])
+    check("full bloom is celebrated by Mùi, with petals", g.evaluate("[__mui.game.playing?.kind,__mui.game.confetti.t>=0&&__mui.game.confetti.t<3]") == ["cheer", True])
+    p = probe(g, 8000)
+    check("the next branch waits for the player", p["next"] and p["round"] == 0 and p["open"] == 5 and not p["spots"]["blossoms"], p["tip"])
+    g.mouse.click(*p["spots"]["next"])
+    p = probe(g, 100)
+    check("the new bud starts another branch", p["round"] == 1 and p["open"] == 0 and not p["next"])
+    p = bloom(g)
+    check("the second branch is đào", p["open"] == 5 and p["color"] == "#ff7f9f" and p["colors"] == 1, p["color"])
+    g.mouse.click(*probe(g, 2600)["spots"]["next"])
+    p = bloom(g)
+    check("the third has five colours", p["round"] == 2 and p["colors"] == 5, p["colors"])
+    third = p["color"]
+    g.mouse.click(*probe(g, 2600)["spots"]["next"])
+    p = bloom(g)
+    check("later branches are different again", p["round"] == 3 and p["colors"] == 5 and p["color"] != third, [third, p["color"]])
+    # lantern, sky, wind, hidden swallow
+    s = probe(g, 2600)["spots"]
+    g.mouse.click(*s["lantern"])
+    check("the lantern lights up", probe(g, 500)["lit"])
+    g.mouse.click(*s["lantern"])
+    check("and goes out again", not probe(g, 500)["lit"])
+    g.mouse.click(*s["sky"])
+    p = probe(g, 100)
+    check("a tap on the sky is a firework, not wind", p["sparks"] == 1 and p["gusts"] == 0, [p["sparks"], p["gusts"]])
+    probe(g, 2500)
+    g.mouse.move(*s["sky"])
+    g.mouse.down()
+    g.mouse.move(s["sky"][0] - 120, s["sky"][1] + 6, steps=5)
+    g.mouse.up()
+    p = probe(g, 100)
+    check("a swipe is wind, not a firework", p["gusts"] > 0 and p["sparks"] == 0, [p["sparks"], p["gusts"]])
+    g.mouse.click(*s["bird"])
+    a = probe(g, 100)["bird"]
+    check("the swallow hidden under the branch flies out and settles", s["bird"] != probe(g, 3500)["spots"]["bird"] and [a, probe(g)["bird"]] == ["fly", "perch"], a)
+    g.mouse.click(*g.evaluate("(()=>{const m=__mui.game.boxes().mui;return [(m.x0+m.x1)/2,(m.y0+m.y1)/2]})()"))
+    check("Mùi itself can still be tapped", g.evaluate("__mui.game.react?.kind") == "bell")
+    # what was done stays done after a word round and a preview
+    g.evaluate("__mui.spring.step(0,true)")
+    ask(g)
+    check("gone at once in a word round", not g.evaluate("__mui.spring.on") and not g.is_visible(".tip") and not g.is_visible("#spring"))
+    finish(g, "good")
+    check("and does not return on a written word", not g.evaluate("__mui.spring.on"))
+    g.click(".acts [data-a=compose]")
+    g.wait_for_timeout(400)
+    check("nor behind the composer", not g.evaluate("__mui.spring.on"))
+    g.click("[data-a=close]")
+    g.wait_for_function("__mui.game.phase==='ready'")
+    finish(g)
+    p = probe(g, 1000)
+    check("the next wish finds the branch as it was left", p["ready"] and p["round"] == 3 and p["bird"] == "perch", [p["round"], p["bird"]])
+    check("clean console", not g.logs, g.logs[:3] or "")
+    g.context.close()
+
+    # the bell, muted from the start
+    g = page(b)
+    g.click(".sound")
+    finish(g)
+    probe(g, 1200)
+    runs = [g.evaluate(RHYTHM, True) for _ in range(4)]
+    check("four right answers climb four levels and Mùi dances", [r["level"] for r in runs] == [1, 2, 3, 4] and all(r["turn"] == "win" and r["act"] == "dance" for r in runs), [r["level"] for r in runs])
+    check("the patterns get longer and tighter", all(x["beats"] < y["beats"] for x, y in zip(runs, runs[1:])) and runs[-1]["window"] < runs[0]["window"], [[r["beats"], r["window"]] for r in runs])
+    r = g.evaluate(RHYTHM, False)
+    check("no answer: a funny miss, the level is kept", r["turn"] == "miss" and r["level"] == 4 and r["face"] == "dizzy" and "trễ" in r["tip"], r)
+    r = g.evaluate(RHYTHM, True)
+    check("try again at once", r["turn"] == "win" and r["level"] == 5, r)
+    early = g.evaluate("""()=>{const S=__mui.spring,r=S.rhythm;S.down(S.bell.x,S.bell.y);let n=0;while(r.phase==='listen'&&n++<900){if(n===20)S.down(5,5);S.update(1/60)}
+      const kept=r.phase;S.down(5,5);const free=r.phase;while(r.t<r.beats[0])S.update(1/60);S.down(5,5);S.down(5,5);return [kept,free,r.phase,r.early]}""")
+    check("taps while listening are forgiven, a hasty one is not", early == ["turn", "turn", "miss", True], early)
+    look = g.evaluate("()=>{" + COPY + """const S=__mui.spring,b=S.bell,d=S.dpr;S.down(b.x,b.y);for(let i=0;i<40;i++)S.update(1/60);const shot=()=>{S.step(0);return copy(S.el).getImageData((b.x-34)*d,S.right.y0*d,Math.min(68,innerWidth-b.x+34)*d,(b.y+20-S.right.y0)*d).data};
+      const a=shot();for(let i=0;i<15;i++)S.update(1/60);const c=shot();let n=0;for(let i=3;i<a.length;i+=4)if(Math.abs(a[i-1]-c[i-1])+Math.abs(a[i]-c[i])>60)n++;return n}""")
+    check("muted: the beat can be seen moving, nothing is played", look > 60 and g.evaluate("__mui.audio.ctx===null"), look)
+    g.evaluate("__mui.spring.step(0,true)")
+    ask(g)
+    check("leaving in the middle of a pattern ends it", g.evaluate("__mui.spring.rhythm.phase") == "off" and not g.evaluate("__mui.audio.ducked") and not g.logs, g.logs[:2] or "")
+    g.context.close()
+
+    g = page(b, reduced_motion="reduce")
+    finish(g)
+    x = probe(g, 2500)["spots"]["blossoms"]
+    y = probe(g, 1500)["spots"]["blossoms"]
+    check("reduced motion: blossoms wait in the air instead of falling", len(x) > 1 and all(abs(p[0] - q[0]) < 1 and abs(p[1] - q[1]) < 1 for p, q in zip(x, y)), [len(x), len(y)])
+    p = bloom(g)
+    check("reduced motion: the branch blooms without a shower of petals", p["open"] == 5 and g.evaluate("__mui.game.confetti.t<0||__mui.game.confetti.t>1"))
+    r = g.evaluate(RHYTHM, True)
+    g.wait_for_timeout(500)
+    check("reduced motion: the bell game works, Mùi stays in place", r["turn"] == "win" and g.evaluate("Math.abs(__mui.game.mui.root.rotation.y-0.24)<0.05&&__mui.game.mui.root.position.y===0"), r)
+    s = probe(g)["spots"]
+    g.mouse.click(*s["bird"])
+    check("reduced motion: the swallow is simply there", probe(g, 50)["bird"] == "perch" and not g.logs, g.logs[:2] or "")
     g.context.close()
 
 

@@ -114,6 +114,8 @@ export class Mui {
   scrape = 0;
   splay = 0;
   glow = 0;
+  /** 0 to 1: the bell swells to say "tap me". */
+  cue = 0;
   private cur = { hp: 0, hy: 0, hr: 0, bp: 0, gait: 0, scrape: 0, splay: 0, glow: 0 };
   private phase = 0;
   private squash = 0;
@@ -121,6 +123,7 @@ export class Mui {
   private blink = 2;
   private earV = 0;
   private earA = 0;
+  private jingle = 0;
 
   constructor() {
     const tex = porcelainTexture();
@@ -333,6 +336,12 @@ export class Mui {
     this.earV += v * 1.6;
   }
 
+  /** Swings the bell and flaps the ears (1 = lively). */
+  ring(k: number): void {
+    this.jingle = k;
+    this.earV += k * 9;
+  }
+
   /** Point the highlights towards the viewer / the calendar. */
   update(dt: number, time: number): void {
     const c = this.cur;
@@ -386,7 +395,10 @@ export class Mui {
     });
     this.tail.rotation.z = Math.sin(time * (this.face === 'happy' ? 18 : 3.2)) * (this.face === 'happy' ? 0.5 : 0.16);
     this.bell.rotation.x = Math.sin(time * 4.4) * 0.08 + Math.sin(p) * 0.45 * c.gait;
-    this.scarfEnd.rotation.x = -0.9 * c.gait + Math.sin(time * 2.2) * 0.08;
+    this.jingle = Math.max(0, this.jingle - dt * 1.3);
+    this.bell.rotation.z = Math.sin(time * 24) * 0.7 * this.jingle;
+    this.bell.scale.setScalar(damp(this.bell.scale.x, 1 + this.cue * 0.6, 12, dt));
+    this.scarfEnd.rotation.x =-0.9 * c.gait + Math.sin(time * 2.2) * 0.08;
 
     // face
     this.blink -= dt;
