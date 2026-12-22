@@ -236,7 +236,7 @@ export class View {
     const below = Math.max(0, window.innerHeight - h - (vv?.offsetTop ?? 0));
     this.form.style.setProperty('--kb', `${below}px`);
     this.form.style.setProperty('--vh', `${h}px`);
-    const wide = window.innerWidth >= 900;
+    const wide = window.innerWidth >= 900 || (window.innerWidth > window.innerHeight * 1.2 && window.innerHeight <= 500);
     this.hooks.onSheet(wide ? 0.01 : Math.min(0.8, (this.form.offsetHeight + below) / window.innerHeight));
   }
 

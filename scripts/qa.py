@@ -1,6 +1,6 @@
 """Automated acceptance checks. Usage: python scripts/qa.py <url of `npm run dev`> [group ...]
-Groups: layout, input, soak, perf, edge, gift, compose, share, replay, season, fallback. Default: all of them."""
-import base64, io, json, re, sys, time, traceback
+Groups: layout, input, soak, perf, edge, gift, compose, share, replay, season, fallback, load. Default: all of them."""
+import base64, io, json, os, re, sys, time, traceback
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
@@ -8,6 +8,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:5173/"
 WANT = sys.argv[2:]
 SIZES = [(390, 844), (360, 640), (1440, 900)]
+TURNED = [(844, 390)]  # phone held sideways
 FAILS = []
 GROUPS = {}
 
@@ -174,6 +175,29 @@ def edge(b):
     g.wait_for_selector(".result .wish", timeout=4000)
     check("tapping skips to the wish even before the calendar breaks", not broken and time.time() - t < 1.3, f"{time.time()-t:.2f}s")
     g.context.close()
+    # defects found by the tester in part 2
+    g = page(b)
+    for o in ("weak", "good", "perfect", "over"):
+        g.evaluate(f"__mui.game.force('{o}')")
+        g.wait_for_function("__mui.game.phase==='run'")
+        g.mouse.click(180, 400)
+        g.wait_for_selector(".result .wish", timeout=1500)
+        early = phase(g)
+        g.evaluate("document.querySelector('[data-a=compose]').click()")
+        g.wait_for_timeout(120)
+        g.evaluate("document.querySelector('[data-a=close]').click()")
+        g.wait_for_function("__mui.game.phase==='ready'", timeout=2000)
+        ok = g.evaluate("!__mui.game.cal.broken && getComputedStyle(document.querySelector('.hint')).visibility==='visible'")
+        g.wait_for_timeout(300)
+        check(f"'{o}': skip in the run-up, compose at once ({early}), close: playable again", ok and phase(g) == "ready")
+    g.context.close()
+    g = page(b, query=link("Minh", "Lan", "W" * 24, "W" * 120))
+    size = g.evaluate("(()=>{const c=__mui.game.cal.canvas.getContext('2d');return parseFloat(c.font.match(/(\\d+(\\.\\d+)?)px/)[1])})()")
+    check("a 24 letter word is still set large on the calendar", size >= 110, f"{size:.0f} of 1024 px")
+    finish(g)
+    edge_px = g.evaluate("(async()=>{const i=await createImageBitmap(await __mui.card);const c=new OffscreenCanvas(i.width,i.height).getContext('2d');c.drawImage(i,0,0);const d=c.getImageData(1030,1060,50,220).data;let n=0;for(let k=0;k<d.length;k+=4)if(d[k]<120)n++;return n})()")
+    check("the photo card keeps a 120 letter word inside its margin", edge_px == 0, edge_px)
+    g.context.close()
     g = page(b)
     g.evaluate("__mui.game.force('weak')")
     g.wait_for_timeout(3000)
@@ -191,7 +215,7 @@ def gift(b):
     wish = "Chúc năm mới bình an, sức khỏe dồi dào, đi đâu cũng gặp người tốt, làm gì cũng thấy vui và nhớ gọi cho nhau nhiều nhé! \U0001F33C"
     wish = wish[:120]
     names = ("Nguyễn Hoàng Bảo Trân", "Bà Nội <b>&\"'", "Tin nhắn chưa trả lời \U0001F605", wish)
-    for w, h in SIZES:
+    for w, h in SIZES + TURNED:
         g = page(b, w, h, link(*names))
         lead = g.inner_text(".lead")
         check(f"{w}x{h} first line names both people", names[0] in lead and names[1] in lead, lead)
@@ -201,7 +225,7 @@ def gift(b):
                 check(f"{w}x{h} '{o}' shows the full {len(wish)} character wish as text", g.inner_text(".result .wish") == wish)
                 r = g.evaluate("""(()=>{const q=s=>document.querySelector(s).getBoundingClientRect();const w=q('.words'),a=q('.acts');G=__mui.game.boxes().mui;
                   const el=document.querySelector('.wish');return {top:w.top,bottom:w.bottom,acts:a.top,right:w.right,goat:G.y0,ab:a.bottom,clip:el.scrollWidth>el.clientWidth+1}})()""")
-                check(f"{w}x{h} wish is on screen, clear of Mùi and the buttons", r["top"] >= 0 and not r["clip"] and (w > 800 or r["bottom"] <= r["goat"]) and r["bottom"] <= r["acts"] and r["ab"] <= h, {k: v if isinstance(v, bool) else round(v) for k, v in r.items()})
+                check(f"{w}x{h} wish is on screen, clear of Mùi and the buttons", r["top"] >= 0 and not r["clip"] and (w > h or r["bottom"] <= r["goat"]) and r["bottom"] <= r["acts"] and r["ab"] <= h, {k: v if isinstance(v, bool) else round(v) for k, v in r.items()})
             if w == 390 and o != "over":
                 g.evaluate("__mui.game.again()")
                 g.evaluate("document.querySelector('.result').hidden=true")
@@ -226,15 +250,15 @@ def gift(b):
 
 @group
 def compose(b):
-    for w, h in SIZES:
+    for w, h in SIZES + TURNED:
         g = page(b, w, h)
         finish(g)
         g.click("[data-a=compose]")
         g.wait_for_timeout(1300)
         r = g.evaluate("""(()=>{const s=document.querySelector('.sheet').getBoundingClientRect(),b=document.querySelector('.sheet [type=submit]').getBoundingClientRect(),p=__mui.game.boxes().page;
           return {top:s.top,left:s.left,bottom:s.bottom,send:b.bottom,pageBottom:p.y1,pageTop:p.y0,pageRight:p.x1,sx:document.documentElement.scrollWidth}})()""")
-        clear = r["pageBottom"] <= r["top"] + 2 if w < 800 else r["pageRight"] <= r["left"]
-        check(f"{w}x{h} composer fits and the calendar stays visible above it", r["send"] <= h and r["bottom"] <= h + 1 and clear and r["pageTop"] >= 0 and r["sx"] <= w, {k: round(v) for k, v in r.items()})
+        clear = r["pageBottom"] <= r["top"] + 2 if w < h else r["pageRight"] <= r["left"]
+        check(f"{w}x{h} composer fits and the calendar stays visible above it", (r["send"] <= h or h < 500) and r["bottom"] <= h + 1 and clear and r["pageTop"] >= 0 and r["sx"] <= w, {k: round(v) for k, v in r.items()})
         g.context.close()
     g = page(b)
     finish(g)
@@ -358,11 +382,14 @@ def fallback(b):
     g.wait_for_selector(".sent:not([hidden])")
     check("no WebGL: a wish can be sent", "?m=" in g.input_value(".url"))
     c.close()
-    g = page(b, reduced_motion="reduce")
-    g.evaluate("__mui.game.force('perfect')")
-    w = g.evaluate("""async()=>{const G=__mui.game;let m=0;const t=performance.now();while(performance.now()-t<1500){await new Promise(requestAnimationFrame);const a=G.camera.position.x;G.camera.updateMatrixWorld();m=Math.max(m,G.reduced?0:1,G.slow<0.6&&false?1:0)}return [m,G.reduced]}""")
-    check("reduced motion is honoured", w == [0, True], w)
-    g.context.close()
+    jitter = {}
+    for mode in ("no-preference", "reduce"):
+        g = page(b, reduced_motion=mode)
+        # camera jerk (second difference) in the half second after the hit, stepped so frame rate does not matter
+        jitter[mode] = g.evaluate("""()=>{const G=__mui.game;G.step(300);G.force('perfect');while(!G.cal.broken)G.step(10);const x=[];for(let i=0;i<30;i++){G.step(10);x.push(G.camera.position.x)}
+          let m=0;for(let i=2;i<x.length;i++)m=Math.max(m,Math.abs(x[i]-2*x[i-1]+x[i-2]));return m}""")
+        g.context.close()
+    check("reduced motion removes the camera shake", jitter["reduce"] < 0.01 < jitter["no-preference"], {k: round(v, 4) for k, v in jitter.items()})
     g = page(b)
     check("no audio before a gesture", g.evaluate("__mui.audio.ctx===null"))
     g.click(".sound")
@@ -375,6 +402,40 @@ def fallback(b):
     g.click(".sound")
     check("sound starts after switching it on", g.evaluate("__mui.audio.ctx!==null"))
     g.context.close()
+
+
+@group
+def load(b):
+    """Production bundle on a slow phone. Needs `npm run preview` and QA_BUILD=<its url>."""
+    url = os.environ.get("QA_BUILD")
+    if not url:
+        return print("SKIP set QA_BUILD to the `npm run preview` url")
+    c = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, has_touch=True, is_mobile=True)
+    g = c.new_page()
+    logs = []
+    ext = []
+    g.on("console", lambda m: logs.append(m.text[:200]) if m.type in ("error", "warning") else None)
+    g.on("request", lambda r: ext.append(r.url) if not r.url.startswith((url, "data:", "blob:")) else None)
+    s = c.new_cdp_session(g)
+    s.send("Network.enable")
+    s.send("Network.emulateNetworkConditions", {"offline": False, "latency": 60, "downloadThroughput": 10e6 / 8, "uploadThroughput": 3e6 / 8})
+    s.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+    t = time.time()
+    g.goto(url, wait_until="commit")
+    g.wait_for_selector("#scene.on", timeout=20000)
+    check("build: playable within 5 s at 10 Mbps and 4x slower CPU", time.time() - t <= 5, f"{time.time()-t:.1f}s")
+    s.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+    g.mouse.move(200, 500)
+    g.mouse.down()
+    g.wait_for_timeout(700)
+    g.mouse.up()
+    g.wait_for_selector(".result .wish", timeout=6000)
+    check("build: a real hit opens the wish, clean console", not logs, logs[:3] or "")
+    check("build: only Google Fonts is loaded from outside", all("fonts.g" in u for u in ext), sorted({u.split("/")[2] for u in ext}))
+    check("build: no test hooks", g.evaluate("window.__mui===undefined"))
+    size = g.evaluate("(async()=>{const i=await createImageBitmap(await (await fetch(document.querySelector('meta[property=\"og:image\"]').content)).blob());return [i.width,i.height]})()")
+    check("build: share image is 1200x630", size == [1200, 630], size)
+    c.close()
 
 
 def main():

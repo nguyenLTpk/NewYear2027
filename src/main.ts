@@ -104,6 +104,13 @@ function createPlay(): Play {
     return new FlatPlay(hooks);
   }
 }
+/** Words first: the sender's line is readable while the 3D scene is still being built. */
+setLead();
+view.setPhase('ready');
+applySound();
+view.setPhotoReady(false);
+await new Promise<void>((r) => requestAnimationFrame(() => window.setTimeout(r, 0)));
+
 const play = createPlay();
 play.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -120,10 +127,13 @@ function nextRound(): void {
 
 /** Calendar text + first line for whatever is current. */
 function paint(): void {
-  const s = seasonAt(clock());
-  play.setText(current.leave, s.header);
+  play.setText(current.leave, seasonAt(clock()).header);
+  setLead();
+}
+
+function setLead(): void {
   if (personal) view.setLead(['', current.from || 'Một người thương bạn', ' nhờ Mùi giúp ', current.to || 'bạn', ' bỏ lại một điều của năm cũ.']);
-  else view.setLead([s.lead]);
+  else view.setLead([seasonAt(clock()).lead]);
 }
 
 function applySound(): void {
@@ -163,7 +173,7 @@ let downAt = 0;
 function down(): void {
   wake();
   if (view.composing) return void (document.activeElement as HTMLElement | null)?.blur();
-  if (play.phase === 'after') return play.skip();
+  if (play.phase === 'run' || play.phase === 'after') return play.skip();
   downAt = performance.now();
   play.press();
 }
@@ -232,8 +242,6 @@ window.addEventListener('resize', () => play.resize());
 
 /* ── go ── */
 
-applySound();
-view.setPhotoReady(false);
 paint();
 if (play instanceof Game) {
   await Promise.all([fontsReady(1200), play.warmUp()]);
@@ -243,7 +251,6 @@ if (play instanceof Game) {
   // a slow font host: repaint the page once the real letters arrive
   void document.fonts?.ready.then(() => play.cal.repaint());
 }
-view.setPhase('ready');
 
 if (import.meta.env.DEV) {
   Object.assign(window, { __mui: { game: play, audio, view, get photo() { return photo; }, get card() { return card; }, get streak() { return streak; } } });

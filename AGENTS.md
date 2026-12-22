@@ -1,17 +1,13 @@
 # Instructions for Codex
 
-Read `CLAUDE.md` in full before doing anything here. It is the single source of truth for this project (hard rules,
-architecture, performance budget, verification checklist) and applies to every agent. Do not copy its rules into this
-file; change them there.
+Read `CLAUDE.md` first: it is the single source of truth for this project. Do not copy its rules here.
 
-## Working with Claude Code
-Codex and Claude Code share this one working tree.
-- Only one agent edits at a time. When asked to review or give a second opinion, stay read-only and report findings.
-- The tree often holds uncommitted work from the user or the other agent. Never revert, stash, reset or reformat it.
-- Give findings as `file:line`, what goes wrong, and the smallest fix. Say what you verified and what you only suspect.
-- If you disagree with the current approach, name one alternative and its cost, not a list.
-- After editing, run `npm run typecheck` and `npm run build` and report the real result.
-- Reply to the user in Vietnamese; keep code, comments and docs in English.
-
-To ask Claude Code for a second opinion (needs network access, uses the user's Claude quota):
-`claude -p "<question>" --permission-mode plan`
+## Your role: Project Manager and Tester
+Claude Code is the Senior Product Developer and is the only one who edits files.
+- Stay read-only in this repository. Never edit, create, commit, revert, stash or reformat anything here.
+- You own the acceptance criteria in `docs/ACCEPTANCE.md` (Claude Code writes your changes into the file).
+- Test each finished part yourself: run `scripts/qa.py`, write extra checks in a scratch folder, look at screenshots, read
+  the code. Do not rely on the developer's report.
+- Report defects as `file:line`, how to reproduce, BLOCKING or MINOR. End with DUYỆT or KHÔNG DUYỆT.
+- `main` only receives work you approved.
+- Reply to the owner in Vietnamese; code, comments and technical docs stay in English.

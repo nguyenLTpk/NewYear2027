@@ -26,22 +26,25 @@ function fromBase64Url(s: string): Uint8Array {
 /** Length as people count it: code points, so an accented letter or a simple emoji is one. */
 export const countChars = (s: string): number => Array.from(s.normalize('NFC')).length;
 
+/** What a reader sees as single characters (joined emoji stay whole). */
+export function graphemes(s: string): string[] {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) return Array.from(new Intl.Segmenter('vi', { granularity: 'grapheme' }).segment(s), (x) => x.segment);
+  return Array.from(s);
+}
+
 /** Cuts to `max` code points without splitting a joined emoji. */
 export function limitChars(s: string, max: number): string {
   const n = s.normalize('NFC');
   if (countChars(n) <= max) return n;
-  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
-    let out = '';
-    let used = 0;
-    for (const { segment } of new Intl.Segmenter('vi', { granularity: 'grapheme' }).segment(n)) {
-      const k = Array.from(segment).length;
-      if (used + k > max) break;
-      out += segment;
-      used += k;
-    }
-    return out;
+  let out = '';
+  let used = 0;
+  for (const c of graphemes(n)) {
+    const k = Array.from(c).length;
+    if (used + k > max) break;
+    out += c;
+    used += k;
   }
-  return Array.from(n).slice(0, max).join('');
+  return out;
 }
 
 /** NFC, single spaces, no control / bidi-override characters (the emoji joiner U+200D stays). */

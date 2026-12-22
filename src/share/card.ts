@@ -1,5 +1,5 @@
 import { FONT } from '../core/font';
-import type { Gift } from './gift';
+import { graphemes, type Gift } from './gift';
 
 const W = 1080;
 const H = 1350;
@@ -7,7 +7,20 @@ const H = 1350;
 function wrap(g: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines: string[] = [];
   let line = '';
-  for (const w of text.split(' ')) {
+  const words = text.split(' ').flatMap((w) => {
+    // a word wider than the card is broken wherever it has to be
+    if (g.measureText(w).width <= width) return [w];
+    const parts: string[] = [];
+    let part = '';
+    for (const c of graphemes(w)) {
+      if (part && g.measureText(part + c).width > width) {
+        parts.push(part);
+        part = c;
+      } else part += c;
+    }
+    return [...parts, part];
+  });
+  for (const w of words) {
     const t = line ? `${line} ${w}` : w;
     if (line && g.measureText(t).width > width) {
       lines.push(line);
@@ -54,7 +67,7 @@ export function drawCard(photo: HTMLCanvasElement, gift: Gift): HTMLCanvasElemen
   g.fillStyle = red;
   const head = fit(g, `Đã húc bay: ${gift.leave}`, 900, W - 128, 66, 48, 26);
   g.font = `900 ${head.size}px ${FONT}`;
-  g.fillText(head.lines[0], 64, top + 78);
+  g.fillText(head.lines.join(' '), 64, top + 78, W - 128);
   g.fillStyle = ink;
   const body = fit(g, gift.wish, 700, W - 128, 172, 46, 26);
   g.font = `700 ${body.size}px ${FONT}`;

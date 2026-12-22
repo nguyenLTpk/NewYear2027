@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp, mulberry32 } from '../core/math';
 import { FONT } from '../core/font';
+import { graphemes } from '../share/gift';
 
 export const CAL_W = 1.95;
 export const CAL_H = 2.6;
@@ -40,9 +41,33 @@ const tmpV = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const ONE = new THREE.Vector3(1, 1, 1);
 
-/** Splits text into the line break that allows the largest font inside the page. */
-function fitText(g: CanvasRenderingContext2D, text: string, w: number, h: number): { lines: string[]; size: number } {
+interface Fit {
+  lines: string[];
+  size: number;
+}
+
+/** Below this size (texture px) a page is hard to read on a phone, so overlong words may be broken. */
+const READABLE = 130;
+
+/** Largest readable setting of the text: normal line breaks first, broken words only when needed. */
+function fitText(g: CanvasRenderingContext2D, text: string, w: number, h: number): Fit {
   const words = text.split(' ').filter(Boolean);
+  let best = fitWords(g, words, text, w, h);
+  for (const k of [10, 8, 6, 5]) {
+    if (best.size >= READABLE) break;
+    const cut = words.flatMap((x) => {
+      const c = graphemes(x);
+      const out: string[] = [];
+      for (let i = 0; i < c.length; i += k) out.push(c.slice(i, i + k).join(''));
+      return out;
+    });
+    const f = fitWords(g, cut, text, w, h);
+    if (f.size > best.size) best = f;
+  }
+  return best;
+}
+
+function fitWords(g: CanvasRenderingContext2D, words: string[], text: string, w: number, h: number): Fit {
   let best = { lines: [text], size: 0 };
   const n = Math.min(words.length, 7);
   const LINE = 1.18;

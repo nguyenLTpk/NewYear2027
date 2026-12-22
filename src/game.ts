@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { AudioEngine } from './core/audio';
 import { clamp, damp, easeInOutCubic, easeOutCubic, lerp, saturate, smoothstep } from './core/math';
 import { CAL_D, CAL_H, CalendarBlock } from './scene/calendar';
 import type { Play } from './flat';
 import { Confetti, Dust } from './scene/confetti';
 import { Mui } from './scene/mui';
-import { Stage, TRAY } from './scene/stage';
+import { Stage, TRAY, makeEnvironment } from './scene/stage';
 
 export type Outcome = 'weak' | 'good' | 'perfect' | 'over';
 export type Phase = 'ready' | 'charge' | 'run' | 'after' | 'done' | 'drop';
@@ -158,13 +157,9 @@ export class Game implements Play {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.env = pm.fromScene(room, 0.04).texture;
-    room.dispose();
-    pm.dispose();
+    this.env = makeEnvironment(this.renderer);
     this.scene.environment = this.env;
-    this.scene.environmentIntensity = 0.42;
+    this.scene.environmentIntensity = 0.24;
 
     this.stage = new Stage(this.scene);
     this.cal = new CalendarBlock(this.scene);
@@ -509,9 +504,12 @@ export class Game implements Play {
 
   /** Night returns and a new calendar drops in. Interactive again in under a second. */
   again(): void {
-    if (this.phase !== 'done') return;
+    // the wish (and its buttons) can appear a moment before Mùi has walked home
+    if (this.phase !== 'done' && !(this.phase === 'after' && this.cal.broken)) return;
     this.events = [];
     this.rush = false;
+    this.slow = 1;
+    this.slowHold = this.stop = this.photo = 0;
     this.calMove = null;
     this.confetti.clear();
     this.cal.reset();

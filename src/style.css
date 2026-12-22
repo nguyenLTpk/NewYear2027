@@ -73,6 +73,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .chips [aria-pressed='true'] { background: var(--ink); color: var(--cream); }
 .err { font-size: 15px; font-weight: 700; color: #b3241f; }
 .sheet .btn:not(.main) { background: #f3dcae; }
+.edit .send { position: sticky; bottom: calc(-14px - var(--sb)); margin: 0 -16px calc(-14px - var(--sb)); padding: 8px 16px calc(14px + var(--sb)); background: var(--cream); }
 .sent { display: grid; gap: 14px; padding: 4px 0 6px; }
 .done { font-size: 19px; font-weight: 700; line-height: 1.4; }
 .sheet .url { margin: 0; font-size: 14px; text-overflow: ellipsis; }
@@ -87,6 +88,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .flat b { padding: 14px; background: var(--red); color: #ffe9b0; font-size: 24px; font-weight: 900; }
 .flat span { align-self: center; padding: 12px; font-size: clamp(26px, 8vw, 38px); line-height: 1.2; text-transform: uppercase; overflow-wrap: anywhere; }
 .flat.torn { transform: translateY(70vh) rotate(24deg); opacity: 0; pointer-events: none; }
+body.no3d::before { display: none; }
 body.dawn { background: linear-gradient(#fff0c4, #ffd884 55%, #ff9a5a) fixed; }
 
 /* ── wide or short screens ── */
@@ -102,6 +104,7 @@ body.dawn { background: linear-gradient(#fff0c4, #ffd884 55%, #ff9a5a) fixed; }
   .acts { left: 7vw; right: auto; width: min(40vw, 460px); bottom: 9vh; }
   .streak { justify-self: start; }
   .sheet { left: auto; right: 32px; bottom: 32px; width: 440px; border-radius: 22px; padding: 12px 24px 24px; max-height: calc(100vh - 64px); }
+  .edit .send { bottom: -24px; margin: 0 -24px -24px; padding: 8px 24px 24px; }
   .chips { margin-inline: -24px; padding-inline: 24px; }
 }
 @media (max-width: 899px) and (max-height: 700px) {
@@ -110,6 +113,18 @@ body.dawn { background: linear-gradient(#fff0c4, #ffd884 55%, #ff9a5a) fixed; }
   .wish[data-len='m'] { font-size: 23px; }
   .wish[data-len='l'] { font-size: 19px; }
   .edit { gap: 8px; }
+}
+/* phone held sideways: words and sheet take one half, Mùi the other */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
+  .lead { left: calc(20px + env(safe-area-inset-left, 0px)); max-width: 25vw; font-size: 17px; }
+  .hint { bottom: calc(10px + var(--sb)); font-size: 17px; }
+  .words { top: 14px; left: calc(20px + env(safe-area-inset-left, 0px)); right: auto; width: 46vw; }
+  .to, .from { font-size: 15px; }
+  .acts { left: calc(20px + env(safe-area-inset-left, 0px)); right: auto; width: 46vw; bottom: calc(12px + var(--sb)); gap: 8px; }
+  .acts .main { min-height: 48px; font-size: 17px; }
+  .acts .btn { min-height: 44px; }
+  .streak { position: absolute; left: calc(100% + 16px); bottom: 0; width: max-content; }
+  .sheet { left: auto; width: 50vw; top: 0; bottom: 0; max-height: none; border-radius: 22px 0 0 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pop, .words, .acts, .sheet { animation-duration: 0.01s; animation-delay: 0s; }

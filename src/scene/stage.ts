@@ -73,6 +73,45 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/**
+ * Reflections for glaze and gold: a 64 × 32 hand-made light map (warm key box, cool rim box, red tray bounce).
+ * Three's RoomEnvironment looked the same here but cost about 0.4 s more on a slow phone.
+ */
+export function makeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const w = 64;
+  const h = 32;
+  const data = new Uint16Array(w * h * 4);
+  const box = (u: number, v: number, cu: number, cv: number, ru: number, rv: number) => {
+    const du = Math.abs(((u - cu + 1.5) % 1) - 0.5) / ru;
+    const dv = Math.abs(v - cv) / rv;
+    return Math.max(0, 1 - Math.max(du, dv) ** 4);
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      const v = (y + 0.5) / h; // 0 = straight down
+      const sky = Math.max(0, (v - 0.45) / 0.55);
+      const key = box(u, v, 0.62, 0.74, 0.09, 0.15) * 11;
+      const fill = box(u, v, 0.86, 0.66, 0.07, 0.2) * 4;
+      const rim = box(u, v, 0.2, 0.7, 0.08, 0.14) * 6;
+      const low = v < 0.45 ? 1 : 0;
+      const i = (y * w + x) * 4;
+      data[i] = THREE.DataUtils.toHalfFloat(0.42 + sky * 0.75 + key + fill + rim * 0.7 + low * 0.35);
+      data[i + 1] = THREE.DataUtils.toHalfFloat(0.36 + sky * 0.72 + key * 0.94 + fill * 0.9 + rim * 0.8 - low * 0.12);
+      data[i + 2] = THREE.DataUtils.toHalfFloat(0.4 + sky * 0.78 + key * 0.82 + fill * 0.8 + rim - low * 0.12);
+      data[i + 3] = THREE.DataUtils.toHalfFloat(1);
+    }
+  }
+  const src = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType, THREE.EquirectangularReflectionMapping);
+  src.minFilter = src.magFilter = THREE.LinearFilter;
+  src.needsUpdate = true;
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = pm.fromEquirectangular(src).texture;
+  pm.dispose();
+  src.dispose();
+  return env;
+}
+
 const lin = (hex: string) => ({ value: new THREE.Color(hex) });
 
 /** Poster-like backdrop, lacquer tray, lights. `setDawn` moves the whole stage from the last night to the first morning. */
@@ -80,7 +119,7 @@ export class Stage {
   readonly group = new THREE.Group();
   readonly backdrop: THREE.Mesh;
   private u;
-  private hemi = new THREE.HemisphereLight('#8f9bff', '#6b2a55', 1.5);
+  private hemi = new THREE.HemisphereLight('#8f9bff', '#6b2a55', 1.7);
   private key = new THREE.DirectionalLight('#ffe2b8', 2.6);
   private rim = new THREE.DirectionalLight('#7fa0ff', 1.6);
   private band: THREE.Mesh;
@@ -185,7 +224,7 @@ export class Stage {
   setDawn(k: number): void {
     this.hemi.color.set('#8f9bff').lerp(tmpC.set('#fff6e0'), k);
     this.hemi.groundColor.set('#6b2a55').lerp(tmpC.set('#ffb27a'), k);
-    this.hemi.intensity = 1.5 + k * 0.5;
+    this.hemi.intensity = 1.7 + k * 0.4;
     this.key.color.set('#ffe2b8').lerp(tmpC.set('#fff2d8'), k);
     this.key.intensity = 2.5 + k * 0.5;
     this.rim.color.set('#7fa0ff').lerp(tmpC.set('#ffc46b'), k);

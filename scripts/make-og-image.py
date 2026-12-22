@@ -1,41 +1,24 @@
-"""
-Regenerates public/og-image.png (1200x630 social preview) from the live 3D hero shot.
-
-Usage (with `npm run dev` running):
-    python scripts/make-og-image.py [http://localhost:5173/]
-
-Needs Python Playwright (`pip install playwright && playwright install chromium`). It opens the app,
-starts the reveal, waits for play, then calls the dev-only hook `window.__thienha.ogImage()`, which
-renders the hero shot (Dê Ngọc + Cổng Tam Quan) and lays the title over it. The PNG is the only static
-image in the repo; it is referenced by the og:image / twitter:image meta tags and never loaded by WebGL.
-"""
-
-import base64
-import pathlib
-import sys
-
+"""Regenerates public/og-image.jpg (1200x630 link preview) from the live scene.
+Usage, with `npm run dev` running: python scripts/make-og-image.py [http://localhost:5173/]"""
+import pathlib, sys
 from playwright.sync_api import sync_playwright
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:5173/"
-OUT = pathlib.Path(__file__).resolve().parent.parent / "public" / "og-image.png"
+OUT = pathlib.Path(__file__).resolve().parent.parent / "public" / "og-image.jpg"
+CSS = """#ui{display:none} .og{position:fixed;right:56px;top:0;bottom:0;width:440px;display:grid;align-content:center;gap:20px;color:#fff3d6;
+font:900 62px/1.12 'Be Vietnam Pro';letter-spacing:-.03em;text-shadow:0 0 24px #231d57,0 0 8px #231d57} .og span{color:#ffd566} .og p{font:700 28px/1.4 'Be Vietnam Pro';letter-spacing:0;margin:0}"""
 
-
-def main() -> None:
-    with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--use-angle=default", "--ignore-gpu-blocklist", "--enable-gpu"])
-        page = browser.new_page(viewport={"width": 1200, "height": 630}, device_scale_factor=1)
-        page.goto(URL + ("&" if "?" in URL else "?") + "q=cao")
-        page.wait_for_function("() => !!window.__thienha", timeout=60_000)
-        page.wait_for_selector("[data-start]", state="visible", timeout=60_000)
-        page.click("[data-start]")
-        page.wait_for_function("() => window.__thienha.storeRef.state === 'PLAYING'", timeout=30_000)
-        page.wait_for_timeout(2500)  # let the camera settle and the lanterns drift off
-        data_url = page.evaluate("() => window.__thienha.ogImage()")
-        OUT.parent.mkdir(parents=True, exist_ok=True)
-        OUT.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
-        print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
-        browser.close()
-
-
-if __name__ == "__main__":
-    main()
+with sync_playwright() as p:
+    b = p.chromium.launch(channel="chromium", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"])
+    g = b.new_page(viewport={"width": 1200, "height": 630})
+    g.goto(URL + "?now=2027-01-10T12:00:00%2B07:00")  # "BÍNH NGỌ" on the calendar: right before and after 1 January
+    g.wait_for_selector("#scene.on")
+    g.add_style_tag(content=CSS)
+    g.evaluate("""() => { const d = document.createElement('div'); d.className = 'og';
+      d.innerHTML = '<div>Có người nhờ <span>Mùi</span> húc bay điều này giúp bạn</div><p>Mở ra, giữ, rồi thả!</p>'; document.body.append(d);
+      const G = __mui.game; G.sheet = 0.01; G.step(900); G.press(); G.charge = 0.42; G.step(120); }""")
+    g.wait_for_timeout(300)
+    OUT.parent.mkdir(exist_ok=True)
+    g.screenshot(path=str(OUT), type="jpeg", quality=88)
+    print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
+    b.close()

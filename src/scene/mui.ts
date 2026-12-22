@@ -12,9 +12,10 @@ const CENTER_Y = 0.66;
 /** Hand-painted Bát Tràng glaze: ivory ground, cobalt chrysanthemums and scrolls. */
 function porcelainTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
+  c.width = 768;
+  c.height = 384;
   const g = c.getContext('2d') as CanvasRenderingContext2D;
+  g.scale(0.75, 0.75);
   g.fillStyle = '#fbf8f0';
   g.fillRect(0, 0, 1024, 512);
   g.strokeStyle = COBALT;
