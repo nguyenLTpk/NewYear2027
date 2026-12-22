@@ -1,4 +1,3 @@
-import { PENTATONIC } from './config';
 
 type Ctx = AudioContext;
 
@@ -24,7 +23,7 @@ const MOTIFS: Record<'night' | 'newyear' | 'dawn', readonly [readonly number[], 
   ],
 };
 
-/** Procedural Web Audio synth: đàn tranh-style plucks, droplets, chimes, hum and fireworks. */
+/** Procedural Web Audio synth: đàn tranh plucks, drums, gongs, the crash and the background music. */
 export class AudioEngine {
   private ctx: Ctx | null = null;
   private master: GainNode | null = null;
@@ -94,12 +93,6 @@ export class AudioEngine {
 
   resume(): void {
     if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
-  }
-
-  /** Legacy single switch: both music and effects. */
-  setMuted(m: boolean): void {
-    this.setMusic(!m);
-    this.setSfx(!m);
   }
 
   private get silent(): boolean {
@@ -232,44 +225,6 @@ export class AudioEngine {
       this.out(env, 0.6);
       o.start(t);
       o.stop(t + d + 0.05);
-    }
-  }
-
-  droplet(when = 0, gain = 0.3): void {
-    const ctx = this.ctx;
-    if (!ctx || this.silent) return;
-    const t = ctx.currentTime + when;
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(1900, t);
-    o.frequency.exponentialRampToValueAtTime(520, t + 0.14);
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(gain, t + 0.005);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-    o.connect(env);
-    this.out(env, 0.8);
-    o.start(t);
-    o.stop(t + 0.4);
-  }
-
-  /** Staggered pentatonic chord for the island reveal. */
-  revealChord(when = 0): void {
-    this.pluck(261.63, when, 0.2, 2.6);
-    PENTATONIC.forEach((f, i) => this.pluck(f, when + 0.09 * (i + 1), 0.16, 2.4));
-    this.bell(1046.5, when + 0.7, 0.05);
-  }
-
-  /** Ascending pluck for consecutive lantern hits + bell overtone. */
-  lanternChime(combo: number, celestial: boolean): void {
-    const idx = combo % PENTATONIC.length;
-    const octave = combo >= PENTATONIC.length ? 2 : 1;
-    const f = PENTATONIC[idx] * octave * (Math.random() < 0.3 ? 0.5 : 1);
-    this.pluck(f, 0, 0.24, 1.4);
-    this.bell(f * 2, 0.02, celestial ? 0.09 : 0.05);
-    if (celestial) {
-      this.pluck(f * 1.5, 0.08, 0.14, 1.6);
-      this.pluck(f * 2, 0.16, 0.12, 1.8);
     }
   }
 
@@ -474,178 +429,6 @@ export class AudioEngine {
     this.bell(final ? 1568 : 1046.5, 0.01, final ? 0.08 : 0.05);
   }
 
-  /** Brush swish for "Xin Chữ". */
-  brush(duration = 1.4): void {
-    const ctx = this.ctx;
-    if (!ctx || this.silent || !this.noiseBuffer) return;
-    const t = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 0.7;
-    bp.frequency.setValueAtTime(1400, t);
-    bp.frequency.linearRampToValueAtTime(2600, t + duration);
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.05, t + 0.08);
-    env.gain.setValueAtTime(0.05, t + duration * 0.7);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    src.connect(bp);
-    bp.connect(env);
-    this.out(env, 0.2);
-    src.start(t, Math.random());
-    src.stop(t + duration + 0.05);
-    this.pluck(PENTATONIC[0], duration * 0.95, 0.1, 1.8);
-    this.bell(2093, duration, 0.035);
-  }
-
-  /**
-   * Finale score (original): firework thumps, then a short festive pentatonic tune on zither
-   * over trống and chũm chọe, closing on a sustained chord and bells. ~8 s.
-   */
-  climax(burstDelays: readonly number[], rise: number): void {
-    if (!this.ctx || this.silent) return;
-    burstDelays.forEach((d) => this.fireworkThump(d + rise));
-    this.gong(0.05, 0.14);
-    // C4 D4 F4 G4 A4 C5 D5 F5 G5 A5 C6
-    const S = [261.63, 293.66, 349.23, 392, 440, 523.25, 587.33, 698.46, 783.99, 880, 1046.5];
-    const beat = 0.27;
-    const start = 2.1;
-    // [beat position, scale index, length in beats]
-    const tune: Array<[number, number, number]> = [
-      [0, 5, 0.5], [0.5, 6, 0.5], [1, 7, 0.5], [1.5, 8, 0.5], [2, 9, 1], [3, 8, 0.5], [3.5, 7, 0.5],
-      [4, 6, 0.5], [4.5, 7, 0.5], [5, 8, 1], [6, 10, 1.5], [7.5, 9, 0.5],
-      [8, 10, 0.5], [8.5, 9, 0.5], [9, 8, 0.5], [9.5, 7, 0.5], [10, 8, 0.5], [10.5, 6, 0.5], [11, 5, 1],
-      [12, 6, 0.5], [12.5, 7, 0.5], [13, 8, 0.5], [13.5, 9, 0.5], [14, 10, 2.5],
-    ];
-    for (const [b, idx, len] of tune) this.pluck(S[idx], start + b * beat, 0.15, Math.max(0.9, len * beat * 3), 0.55);
-    // harmony an octave below on the strong beats
-    for (let b = 0; b < 16; b += 2) {
-      const root = b % 8 < 4 ? S[0] : S[3];
-      this.pluck(root, start + b * beat, 0.11, 1.6, 0.4);
-      this.drum(start + b * beat, b % 8 === 0 ? 0.34 : 0.22);
-      this.drum(start + (b + 1.5) * beat, 0.12, 120);
-    }
-    this.cymbal(start, 0.06);
-    this.cymbal(start + 8 * beat, 0.06);
-    // sustained close: chord + bells as the caption locks in
-    const end = start + 14 * beat;
-    [130.81, 196, 261.63, 392, 523.25].forEach((f, i) => this.pluck(f, end + i * 0.06, 0.13, 3.8, 0.75));
-    [1046.5, 1318.5, 1568].forEach((f, i) => this.bell(f, end + 0.3 + i * 0.22, 0.05));
-    this.cymbal(end, 0.08);
-    this.drum(end, 0.4, 80);
-  }
-
-  /* ── Rước Xuân ── */
-
-  /** Soft wooden hoof tick while trotting. */
-  step(alt: boolean): void {
-    const ctx = this.ctx;
-    if (!ctx || this.silent) return;
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(alt ? 1180 : 980, t);
-    o.frequency.exponentialRampToValueAtTime(alt ? 700 : 600, t + 0.05);
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.035, t + 0.003);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-    o.connect(env);
-    this.out(env, 0.1);
-    o.start(t);
-    o.stop(t + 0.08);
-  }
-
-  /** Gõ Nhịp Đàn Tranh: ascending pentatonic beat (i = 0..2); `perfect` adds a bell overtone. */
-  chimeBeat(i: number, perfect: boolean): void {
-    if (!this.ctx || this.silent) return;
-    const f = PENTATONIC[(i * 2) % PENTATONIC.length] * (i >= 2 ? 1.5 : 1);
-    this.pluck(f, 0, 0.24, 1.6);
-    this.pluck(f * 2, 0.04, 0.08, 1.2);
-    if (perfect) this.bell(f * 2, 0.02, 0.07);
-  }
-
-  /** Đấu Sừng tap: a wooden knock whose pitch climbs with the spirit gauge (0..1). */
-  duelTap(level: number): void {
-    if (!this.ctx || this.silent) return;
-    this.drum(0, 0.16, 140 + level * 120);
-    this.pluck(PENTATONIC[Math.min(PENTATONIC.length - 1, Math.floor(level * PENTATONIC.length))], 0.01, 0.06, 0.5, 0.3);
-  }
-
-  /** Playful "laugh" chime: quick descending-then-rising pentatonic giggle. */
-  laugh(): void {
-    if (!this.ctx || this.silent) return;
-    [4, 3, 4, 5].forEach((k, i) => this.pluck(PENTATONIC[k] * 1.5, i * 0.07, 0.07, 0.5, 0.5));
-  }
-
-  /** A companion joins the parade: confetti sparkle + rising arpeggio. */
-  recruitChime(): void {
-    if (!this.ctx || this.silent) return;
-    [0, 2, 3, 4, 5].forEach((k, i) => this.pluck(PENTATONIC[k] * 2, i * 0.06, 0.1, 1.2, 0.6));
-    this.bell(2093, 0.3, 0.06);
-    this.cymbal(0.02, 0.03);
-  }
-
-  /** Truyền Lửa Xuân: warm swell + flame whoosh as Ngọ hands the flame to Dê Ngọc. */
-  handover(): void {
-    if (!this.ctx || this.silent) return;
-    this.gong(0, 0.09);
-    [261.63, 392, 523.25].forEach((f, i) => this.pluck(f, 0.2 + i * 0.12, 0.12, 2.6, 0.7));
-    this.whoosh(0.7);
-    this.bell(1568, 1.1, 0.06);
-    this.bell(2093, 1.3, 0.05);
-  }
-
-  /** Grand finale cascade: layered pentatonic bells falling across three octaves. */
-  paradeCascade(): void {
-    if (!this.ctx || this.silent) return;
-    for (let i = 0; i < 18; i++) {
-      const f = PENTATONIC[(17 - i) % PENTATONIC.length] * (i < 6 ? 2 : i < 12 ? 1 : 0.5);
-      this.bell(f * 2, 0.6 + i * 0.09, 0.035);
-      this.pluck(f, 0.6 + i * 0.09, 0.07, 1.4, 0.6);
-    }
-  }
-
-  /** Cá Chép Vượt Vũ Môn: splash + rising pentatonic glissando. */
-  koiLeap(): void {
-    if (!this.ctx || this.silent) return;
-    this.droplet(0, 0.22);
-    PENTATONIC.forEach((f, i) => this.pluck(f * 1.5, 0.05 + i * 0.06, 0.08, 1.0, 0.7));
-    this.bell(2093, 0.45, 0.04);
-  }
-
-  /** Soft rustle of leaves + plucked chord (tree hotspot). */
-  rustle(): void {
-    const ctx = this.ctx;
-    if (!ctx || this.silent || !this.noiseBuffer) return;
-    const t = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 3200;
-    bp.Q.value = 0.8;
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.09, t + 0.05);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
-    src.connect(bp);
-    bp.connect(env);
-    this.out(env, 0.3);
-    src.start(t, Math.random());
-    src.stop(t + 0.75);
-    [PENTATONIC[0], PENTATONIC[2], PENTATONIC[4]].forEach((f, i) => this.pluck(f, 0.04 + i * 0.07, 0.1, 1.3));
-  }
-
-  /** Warm gate chime + fluttering sparkle for the golden butterflies. */
-  gateChime(): void {
-    if (!this.ctx || this.silent) return;
-    [523.25, 659.25, 783.99].forEach((f, i) => this.bell(f, i * 0.05, 0.06));
-    for (let i = 0; i < 8; i++) this.pluck(PENTATONIC[(i * 2) % PENTATONIC.length] * 2, 0.25 + i * 0.05, 0.035, 0.4, 0.8);
-  }
-
   /**
    * Soft goat bleat ("mehh"): a triangle + sine pair through two gentle vocal formants (≈ 700 Hz and
    * 1.5 kHz) with a light vibrato — rounder than the old sawtooth, then a tiny bell.
@@ -698,63 +481,6 @@ export class AudioEngine {
       n.stop(t + 0.56);
     }
     this.bell(1568, 0.05, 0.04);
-  }
-
-  /** Gõ Nhịp Đàn Tranh: the companion's phrase note (perfect beats ring with a bell overtone). */
-  chimeNote(freq: number, perfect: boolean): void {
-    this.pluck(freq, 0, perfect ? 0.26 : 0.17, perfect ? 2.0 : 1.4, 0.6);
-    if (perfect) this.bell(freq * 2, 0.02, 0.05);
-  }
-
-  /** Coin-like chime for a collected lì xì. */
-  coin(): void {
-    if (!this.ctx || this.silent) return;
-    this.bell(1975.5, 0, 0.06);
-    this.bell(2637, 0.08, 0.05);
-    this.pluck(1046.5, 0.12, 0.1, 0.8);
-  }
-
-  /** Soft whoosh + upward plucks as a wish lantern is released. */
-  releaseLantern(): void {
-    if (!this.ctx || this.silent) return;
-    this.whoosh(0.4);
-    [0, 2, 4, 5].forEach((k, i) => this.pluck(PENTATONIC[k], 0.15 + i * 0.12, 0.1, 1.8));
-  }
-
-  /** Quiet far-away firework (Giao Thừa mood). */
-  distantFirework(): void {
-    const ctx = this.ctx;
-    if (!ctx || this.silent || !this.noiseBuffer) return;
-    const t = ctx.currentTime + 0.35;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 160;
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.12, t + 0.02);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-    src.connect(lp);
-    lp.connect(env);
-    this.out(env, 0.7);
-    src.start(t, Math.random());
-    src.stop(t + 0.85);
-  }
-
-  /** Shimmer when the world evolves to a new tier. */
-  tierUp(tier: number): void {
-    if (!this.ctx || this.silent) return;
-    const base = PENTATONIC[tier % PENTATONIC.length];
-    [1, 1.5, 2].forEach((m, i) => this.pluck(base * m, i * 0.09, 0.1, 2.2, 0.7));
-    this.bell(base * 4, 0.3, 0.04);
-  }
-
-  /** Pre-climax harmonic swell (7/8). */
-  resonance(): void {
-    if (!this.ctx || this.silent) return;
-    [261.63, 392, 523.25, 783.99, 1046.5].forEach((f, i) => this.pluck(f, i * 0.35, 0.07 + i * 0.012, 3.2, 0.8));
-    [1318.5, 1568].forEach((f, i) => this.bell(f, 1.6 + i * 0.4, 0.04));
   }
 
   /**
@@ -891,6 +617,81 @@ export class AudioEngine {
       o.stop(t + dur + 0.7);
     }
     this.out(env, 0.8);
+  }
+
+  /** The calendar breaking: a dry crack, falling clay and a spray of bright pings. */
+  crash(power: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent || !this.noiseBuffer) return;
+    const t = ctx.currentTime;
+    for (const [type, f, g, d] of [['highpass', 2600, 0.34, 0.16], ['bandpass', 760, 0.5, 0.5], ['lowpass', 240, 0.8, 0.38]] as const) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const fl = ctx.createBiquadFilter();
+      fl.type = type;
+      fl.frequency.value = f;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(g * (0.55 + 0.45 * power), t);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + d * (0.7 + 0.6 * power));
+      src.connect(fl);
+      fl.connect(env);
+      this.out(env, 0.3);
+      src.start(t, Math.random());
+      src.stop(t + 1.2);
+    }
+    this.drum(0, 0.5, 62);
+    const n = Math.round(5 + power * 9);
+    for (let i = 0; i < n; i++) this.bell(1400 + Math.random() * 2600, 0.05 + Math.random() * 0.55 * (0.6 + power), 0.012 + Math.random() * 0.02);
+  }
+
+  /** Comic spring for a head that did not win. */
+  boing(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(190, t);
+    for (let i = 0; i < 9; i++) o.frequency.linearRampToValueAtTime(i % 2 ? 170 + i * 8 : 330 - i * 12, t + 0.06 * (i + 1));
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.2, t + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+    o.connect(env);
+    this.out(env, 0.2);
+    o.start(t);
+    o.stop(t + 0.65);
+  }
+
+  /** Falling slide whistle for the tumble. */
+  slip(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.silent) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(880, t);
+    o.frequency.exponentialRampToValueAtTime(240, t + 0.6);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.1, t + 0.03);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+    o.connect(env);
+    this.out(env, 0.3);
+    o.start(t);
+    o.stop(t + 0.65);
+  }
+
+  /** First-morning fanfare: rising pentatonic plucks over a gong. */
+  dawn(perfect: boolean): void {
+    this.gong(0, perfect ? 0.2 : 0.12);
+    [261.63, 349.23, 392, 523.25, 587.33, 698.46, 783.99, 1046.5].slice(0, perfect ? 8 : 5).forEach((f, i) => this.pluck(f, 0.1 + i * 0.085, 0.17, 2));
+    if (perfect) {
+      this.cymbal(0.1, 0.09);
+      this.drum(0.1, 0.3, 84);
+      this.drum(0.44, 0.3, 84);
+      this.drum(0.61, 0.4, 70);
+    }
   }
 
   dispose(): void {

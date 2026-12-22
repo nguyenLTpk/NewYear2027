@@ -2,58 +2,34 @@
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#091326" />
-    <meta name="description" content="Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân: dẫn Dê Ngọc qua cầu mây rước đủ 12 con giáp, húc lồng đèn hái lộc và gửi thiệp chúc Xuân Đinh Mùi." />
-    <meta property="og:title" content="Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân" />
-    <meta property="og:description" content="Rước đủ 12 con giáp về Cổng Tam Quan, húc lồng đèn hái lộc và gieo lời chúc Đinh Mùi 2027." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#171447" />
+    <title>Mùi Húc Bay · Bỏ lại năm cũ, đón Đinh Mùi 2027</title>
+    <meta name="description" content="Có người nhờ dê Mùi húc bay một điều của năm cũ giúp bạn. Giữ, lùi lấy đà, thả!" />
+    <meta property="og:title" content="Mùi Húc Bay" />
+    <meta property="og:description" content="Có người nhờ dê Mùi húc bay một điều của năm cũ giúp bạn. Mở ra húc thử nhé!" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="vi_VN" />
-    <!-- Social preview (Zalo / Messenger / Facebook). The PNG is a static file in public/, never loaded by WebGL.
-         Build with SITE_URL=https://your.site/path to turn these into absolute URLs (most crawlers require it). -->
     <meta property="og:image" content="./og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Dê Ngọc gốm trước Cổng Tam Quan trên Quần Đảo Rước Xuân – Đinh Mùi 2027" />
+    <meta property="og:image:alt" content="Dê sứ Mùi lấy đà húc cuốn lịch Bính Ngọ khổng lồ" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân" />
-    <meta name="twitter:description" content="Rước đủ 12 con giáp về Cổng Tam Quan, húc lồng đèn hái lộc và gieo lời chúc Đinh Mùi 2027." />
-    <meta name="twitter:image" content="./og-image.png" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23091326'/%3E%3Cpath d='M32 12c-7 9-12 16-12 23a12 12 0 0 0 24 0c0-7-5-14-12-23z' fill='%23B7F0FF'/%3E%3Ccircle cx='32' cy='36' r='5' fill='%23F6C85F'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d42d25'/%3E%3Cpath d='M30 40C10 40 8 14 24 14c10 0 10 13 1 13M34 40c20 0 22-26 6-26-10 0-10 13-1 13' fill='none' stroke='%23ffd566' stroke-width='6' stroke-linecap='round'/%3E%3Cellipse cx='32' cy='44' rx='11' ry='10' fill='%23fbf8f0'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,700;0,800;1,500&display=swap"
-    />
-    <title>Thiên Hà Mùi 2027 – Quần Đảo Rước Xuân</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;900&display=swap" />
     <style>
-      /* Critical splash: paints instantly while fonts load and shaders compile. */
-      html, body { margin: 0; height: 100%; background: radial-gradient(120% 80% at 50% 20%, #0f3a4a, #091326 60%); }
-      #splash { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-        padding: 24px 20px calc(9vh + env(safe-area-inset-bottom, 0px)); text-align: center; color: #ede8dc;
-        font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif; transition: opacity 0.8s ease; pointer-events: none; }
-      #splash.done { opacity: 0; }
-      #splash .k { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.32em; text-transform: uppercase; color: rgba(183, 240, 255, 0.85); }
-      #splash .t { margin: 0; font-family: 'Playfair Display', 'Times New Roman', serif; font-weight: 800; font-size: clamp(46px, 11vw, 108px); line-height: 1.02;
-        background: linear-gradient(180deg, #fff8e2 10%, #f6c85f 55%, #b9832a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-      #splash .t i { font-weight: 500; }
-      #splash .l { margin: 18px 0 0; font-size: 14px; color: rgba(237, 232, 220, 0.7); animation: splashPulse 1.6s ease-in-out infinite; }
-      @keyframes splashPulse { 50% { opacity: 0.35; } }
+      html, body { margin: 0; height: 100%; background: #171447 linear-gradient(#171447, #3c2f7d 45%, #a2568f 82%, #231d57) fixed; overflow: hidden; }
+      #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.25s; touch-action: none; }
+      #scene.on { opacity: 1; }
     </style>
   </head>
   <body>
-    <div id="app">
-      <canvas id="scene" aria-label="Cảnh 3D Thiên Hà Mùi 2027"></canvas>
-      <div id="ui-root"></div>
-      <div id="splash" aria-live="polite">
-        <p class="k">Thiên Hà Mùi · Quần Đảo Rước Xuân</p>
-        <p class="t">Đinh Mùi <i>2027</i></p>
-        <p class="l">Đang thắp đèn lồng…</p>
-      </div>
-      <noscript>Trải nghiệm cần bật JavaScript và WebGL.</noscript>
-    </div>
+    <canvas id="scene" aria-label="Dê Mùi đứng trước cuốn lịch năm cũ"></canvas>
+    <div id="ui"></div>
+    <noscript>Trang này cần bật JavaScript để mở lời chúc.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

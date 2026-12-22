@@ -25,7 +25,7 @@ export default defineConfig({
   base: './',
   plugins: [absoluteSocialMeta()],
   build: {
-    target: 'es2020',
+    target: 'es2022',
     outDir: 'dist',
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 1400,
